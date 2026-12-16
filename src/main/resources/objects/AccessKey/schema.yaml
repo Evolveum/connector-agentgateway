@@ -1,0 +1,49 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# One access key of agentgateway. The keys are entries of ConfigMaps with the label
+# agentgateway.dev/apikey=true. The cluster stores only the SHA-256 hash of a key, never the key itself.
+# The identifier does not contain the hash, so a rotated key stays the same object with a new keyHash.
+# The connector can create and delete a key but not change it, so no attribute is updatable. Only name, agent and
+# owner can be set on create. The connector generates the key and computes keyHash.
+
+objectClasses:
+  AccessKey:
+    description: "Access key of agentgateway, one entry of a labelled ConfigMap"
+    connId:
+      UID: id
+      NAME: name
+    attributes:
+      id:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "<ConfigMap>/<entry>, for example gateway-access-keys/support-agent"
+      name:
+        updatable: false
+        jsonType: string
+        description: "Name of the key from its metadata, or the entry name when the metadata has no name"
+      keyHash:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "sha256: and the hex SHA-256 of the key"
+      agent:
+        updatable: false
+        jsonType: string
+        description: "Agent that uses the key, <namespace>/<name>. Empty for a key without an agent"
+      owner:
+        updatable: false
+        jsonType: string
+        description: "Person responsible for the key. Empty for a key without an owner"
+      configMap:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "Name of the ConfigMap that holds the key"
+      namespace:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "Namespace of the ConfigMap"

@@ -1,0 +1,63 @@
+{
+  "apiVersion": "kagent.dev/v1alpha2",
+  "kind": "Agent",
+  "metadata": {
+    "annotations": {},
+    "creationTimestamp": "2026-12-15T09:04:49Z",
+    "generation": 2,
+    "name": "research-agent",
+    "namespace": "kagent",
+    "resourceVersion": "399404",
+    "uid": "b40f7f9e-b98c-4cf5-9eec-c0cebf7a5e35"
+  },
+  "spec": {
+    "declarative": {
+      "modelConfig": "ollama-gemma4",
+      "runtime": "go",
+      "systemMessage": "You read public web pages.",
+      "tools": [
+        {
+          "headersFrom": [
+            {
+              "name": "Authorization",
+              "valueFrom": {
+                "key": "authorization",
+                "name": "access-key-research-agent",
+                "type": "Secret"
+              }
+            }
+          ],
+          "mcpServer": {
+            "apiGroup": "kagent.dev",
+            "kind": "RemoteMCPServer",
+            "name": "website-fetcher"
+          },
+          "type": "McpServer"
+        }
+      ]
+    },
+    "description": "Research agent with access to the website fetcher",
+    "type": "Declarative"
+  },
+  "status": {
+    "conditions": [
+      {
+        "lastTransitionTime": "2026-12-15T09:04:49Z",
+        "message": "Agent configuration accepted",
+        "observedGeneration": 2,
+        "reason": "Reconciled",
+        "status": "True",
+        "type": "Accepted"
+      },
+      {
+        "lastTransitionTime": "2026-12-15T09:05:01Z",
+        "message": "Deployment is ready",
+        "observedGeneration": 2,
+        "reason": "DeploymentReady",
+        "status": "True",
+        "type": "Ready"
+      }
+    ],
+    "observedGeneration": 2
+  }
+}

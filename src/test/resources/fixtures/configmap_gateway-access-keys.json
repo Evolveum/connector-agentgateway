@@ -1,0 +1,20 @@
+{
+  "kind": "ConfigMap",
+  "apiVersion": "v1",
+  "metadata": {
+    "name": "gateway-access-keys",
+    "namespace": "agent-demo",
+    "uid": "3fddec41-59d7-4ce9-9fb7-9596400b87ea",
+    "resourceVersion": "334095",
+    "creationTimestamp": "2026-12-14T11:36:19Z",
+    "labels": {
+      "agentgateway.dev/apikey": "true"
+    },
+    "annotations": {}
+  },
+  "data": {
+    "legacy-script": "{\"keyHash\": \"sha256:3333333333333333333333333333333333333333333333333333333333333333\", \"metadata\": {\"name\": \"legacy-script\"}}",
+    "research-agent": "{\"keyHash\": \"sha256:2222222222222222222222222222222222222222222222222222222222222222\", \"metadata\": {\"name\": \"research-agent\", \"agent\": \"kagent/research-agent\", \"owner\": \"bob\"}}",
+    "support-agent": "{\"keyHash\": \"sha256:1111111111111111111111111111111111111111111111111111111111111111\", \"metadata\": {\"name\": \"support-agent\", \"agent\": \"kagent/support-agent\", \"owner\": \"alice\"}}"
+  }
+}

@@ -1,0 +1,35 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# One agent by name.
+
+objectClasses:
+  Agent:
+    search:
+      endpoints:
+        - path: /apis/kagent.dev/v1alpha2/namespaces/kagent/agents/{name}
+          singleResult: true
+          notFoundIsNoResult: true
+          supportedFilters:
+            - spec: attribute("name").eq().anySingleValue()
+              request: |
+                request.pathParameter("name", value)
+          objectExtractor: |
+            def agent = response.body()
+            def names = agent.putArray("mcpServerNames")
+            for (def tool : agent.path("spec").path("declarative").path("tools")) {
+                if (tool.path("type").stringValue(null) != "McpServer") {
+                    continue
+                }
+                names.add(tool.path("mcpServer").path("name").stringValue())
+                for (def header : tool.path("headersFrom")) {
+                    def source = header.path("valueFrom")
+                    def secret = source.path("name").stringValue("")
+                    if (!agent.has("accessKeyName") && header.path("name").stringValue(null) == "Authorization"
+                            && source.path("type").stringValue(null) == "Secret" && secret.startsWith("access-key-")) {
+                        agent.put("accessKeyName", secret.substring("access-key-".length()))
+                    }
+                }
+            }
+            return [agent]

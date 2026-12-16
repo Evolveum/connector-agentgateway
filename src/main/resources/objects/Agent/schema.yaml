@@ -1,0 +1,75 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# One agent in kagent, namespace kagent. mcpServerNames and accessKeyName are not part of the API response. The
+# search scripts add them from spec.declarative.tools. accessKeyName is taken from the first tool that sends the key
+# from a Secret access-key-<key>. The sample agents use one key for all their tools.
+# The connector can create and delete an agent but not change it, so no attribute is updatable.
+
+objectClasses:
+  Agent:
+    description: "Agent in kagent, namespace kagent"
+    connId:
+      UID: name
+      NAME: name
+    attributes:
+      name:
+        updatable: false
+        jsonType: string
+        description: "Name of the agent"
+        json:
+          path: "$.metadata.name"
+      type:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "Declarative or BYO. The connector creates only Declarative agents"
+        json:
+          path: "$.spec.type"
+      description:
+        updatable: false
+        jsonType: string
+        description: "Description of the agent"
+        json:
+          path: "$.spec.description"
+      modelConfig:
+        updatable: false
+        jsonType: string
+        description: "Name of the ModelConfig the agent uses"
+        json:
+          path: "$.spec.declarative.modelConfig"
+      systemMessage:
+        updatable: false
+        jsonType: string
+        description: "Instructions of the agent"
+        json:
+          path: "$.spec.declarative.systemMessage"
+      mcpServers:
+        updatable: false
+        jsonType: string
+        multiValued: true
+        description: "Names of the RemoteMCPServer objects the agent uses as tools"
+        json:
+          path: "$.mcpServerNames"
+      accessKey:
+        updatable: false
+        jsonType: string
+        description: "Name of the access key the agent sends to the MCP servers, from the Secret access-key-<key>"
+        json:
+          path: "$.accessKeyName"
+      ready:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "Status of the Ready condition: True, False or Unknown"
+        json:
+          path: "$.status.conditions[?(@.type == 'Ready')].status"
+      created:
+        creatable: false
+        updatable: false
+        jsonType: string
+        openApiFormat: date-time
+        description: "Creation time of the agent"
+        json:
+          path: "$.metadata.creationTimestamp"

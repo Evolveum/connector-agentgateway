@@ -1,0 +1,41 @@
+{
+  "apiVersion": "agentgateway.dev/v1alpha1",
+  "kind": "AgentgatewayBackend",
+  "metadata": {
+    "creationTimestamp": "2026-12-14T08:44:58Z",
+    "generation": 1,
+    "name": "everything",
+    "namespace": "agent-demo",
+    "resourceVersion": "329064",
+    "uid": "dee18518-56dd-4151-b2d2-00c6e2e7daa9"
+  },
+  "spec": {
+    "mcp": {
+      "targets": [
+        {
+          "name": "everything",
+          "static": {
+            "backendRef": {
+              "name": "mcp-everything"
+            },
+            "path": "/mcp",
+            "port": 3001,
+            "protocol": "StreamableHTTP"
+          }
+        }
+      ]
+    }
+  },
+  "status": {
+    "conditions": [
+      {
+        "lastTransitionTime": "2026-12-14T08:44:58Z",
+        "message": "Backend successfully accepted",
+        "observedGeneration": 1,
+        "reason": "Accepted",
+        "status": "True",
+        "type": "Accepted"
+      }
+    ]
+  }
+}

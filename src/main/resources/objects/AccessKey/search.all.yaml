@@ -1,0 +1,53 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# Lists the labelled ConfigMaps and turns each data entry into one AccessKey. An entry value is a JSON
+# document {"keyHash": ..., "metadata": {...}} stored as a string, so it is parsed here.
+# The namespace is fixed to agent-demo, the namespace of the local test environment.
+
+objectClasses:
+  AccessKey:
+    search:
+      endpoints:
+        - path: /api/v1/namespaces/agent-demo/configmaps
+          emptyFilterSupported: true
+          request:
+            queryParameters:
+              labelSelector: agentgateway.dev/apikey=true
+          objectExtractor: |
+            def mapper = tools.jackson.databind.json.JsonMapper.shared()
+            def result = []
+            for (def configMap : response.body().path("items")) {
+                def configMapName = configMap.path("metadata").path("name").stringValue()
+                def namespace = configMap.path("metadata").path("namespace").stringValue()
+                def data = configMap.path("data")
+                for (def entry : data.propertyNames()) {
+                    def key
+                    try {
+                        key = mapper.readTree(data.path(entry).stringValue())
+                    } catch (Exception e) {
+                        throw new IllegalStateException("Entry '" + entry + "' of ConfigMap '" + configMapName
+                                + "' is not a valid access key document", e)
+                    }
+                    def keyHash = key.path("keyHash").stringValue(null)
+                    if (keyHash == null) {
+                        continue
+                    }
+                    def metadata = key.path("metadata")
+                    def object = mapper.createObjectNode()
+                    object.put("id", configMapName + "/" + entry)
+                    object.put("name", metadata.path("name").stringValue(entry))
+                    object.put("keyHash", keyHash)
+                    for (def field : ["agent", "owner"]) {
+                        def value = metadata.path(field).stringValue(null)
+                        if (value != null) {
+                            object.put(field, value)
+                        }
+                    }
+                    object.put("configMap", configMapName)
+                    object.put("namespace", namespace)
+                    result << object
+                }
+            }
+            return result

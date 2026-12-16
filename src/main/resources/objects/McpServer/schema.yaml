@@ -1,0 +1,55 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# One MCP server behind agentgateway, read from an AgentgatewayBackend object. Only the first MCP target of a
+# backend is mapped. The sample backends have one target each.
+
+objectClasses:
+  McpServer:
+    description: "MCP server behind agentgateway, one AgentgatewayBackend"
+    connId:
+      UID: name
+      NAME: name
+    attributes:
+      name:
+        jsonType: string
+        description: "Name of the AgentgatewayBackend"
+        json:
+          path: "$.metadata.name"
+      namespace:
+        jsonType: string
+        description: "Namespace of the AgentgatewayBackend"
+        json:
+          path: "$.metadata.namespace"
+      targetName:
+        jsonType: string
+        description: "Name of the first MCP target"
+        json:
+          path: "$.spec.mcp.targets[0].name"
+      service:
+        jsonType: string
+        description: "Kubernetes Service of the MCP server"
+        json:
+          path: "$.spec.mcp.targets[0].static.backendRef.name"
+      port:
+        jsonType: integer
+        description: "Port of the MCP server"
+        json:
+          path: "$.spec.mcp.targets[0].static.port"
+      mcpPath:
+        jsonType: string
+        description: "HTTP path of the MCP endpoint on the MCP server"
+        json:
+          path: "$.spec.mcp.targets[0].static.path"
+      protocol:
+        jsonType: string
+        description: "MCP transport, for example StreamableHTTP or SSE"
+        json:
+          path: "$.spec.mcp.targets[0].static.protocol"
+      created:
+        jsonType: string
+        openApiFormat: date-time
+        description: "Creation time of the AgentgatewayBackend"
+        json:
+          path: "$.metadata.creationTimestamp"

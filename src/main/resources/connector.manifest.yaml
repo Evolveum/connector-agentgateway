@@ -1,0 +1,58 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+
+---
+application:
+  name: "agentgateway"
+  description: "agentgateway is a proxy for AI agents and MCP servers. In Kubernetes mode it is configured by Kubernetes\
+    \ objects: access keys live in labelled ConfigMaps and MCP servers are AgentgatewayBackend objects. The connector\
+    \ reads them from the Kubernetes API, together with the agents of kagent. It can create and delete access keys\
+    \ and kagent agents."
+  version: ""
+  apiVersion: "v1"
+connector:
+  integrationType: "rest"
+  schema:
+  - script: "/objects/AccessKey/schema.yaml"
+    objectClass: "AccessKey"
+    operation: "schema"
+    intent: "native"
+  - script: "/objects/McpServer/schema.yaml"
+    objectClass: "McpServer"
+    operation: "schema"
+    intent: "native"
+  - script: "/objects/Agent/schema.yaml"
+    objectClass: "Agent"
+    operation: "schema"
+    intent: "native"
+  operation:
+  - script: "/objects/AccessKey/search.all.yaml"
+    objectClass: "AccessKey"
+    operation: "search"
+    intent: "all"
+  - script: "/objects/AccessKey/search.custom.groovy"
+    objectClass: "AccessKey"
+    operation: "search"
+    intent: "custom"
+  - script: "/objects/McpServer/search.all.yaml"
+    objectClass: "McpServer"
+    operation: "search"
+    intent: "all"
+  - script: "/objects/McpServer/search.id.yaml"
+    objectClass: "McpServer"
+    operation: "search"
+    intent: "id"
+  - script: "/objects/Agent/search.all.yaml"
+    objectClass: "Agent"
+    operation: "search"
+    intent: "all"
+  - script: "/objects/Agent/search.id.yaml"
+    objectClass: "Agent"
+    operation: "search"
+    intent: "id"
+  - script: "/objects/Agent/delete.yaml"
+    objectClass: "Agent"
+    operation: "delete"
+    intent: "default"

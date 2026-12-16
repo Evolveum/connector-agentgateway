@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright (c) 2026 Evolveum and contributors
+  ~
+  ~ This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+  ~
+  -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.evolveum.polygon.agent</groupId>
+    <artifactId>connector-agentgateway</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>jar</packaging>
+
+    <name>agentgateway Connector</name>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.source.version>21</project.source.version>
+        <project.target.version>21</project.target.version>
+
+        <!-- SCIMREST framework. Pin to a release (e.g. 0.2.0) for stable builds. -->
+        <scimrest.version>0.2.1-SNAPSHOT</scimrest.version>
+
+        <connId.version>1.7.0.0-M0</connId.version>
+        <connId.minVersion>1.7.0.0</connId.minVersion>
+
+        <surefire.version>3.5.2</surefire.version>
+        <failsafe.version>3.5.2</failsafe.version>
+        <testng.version>7.10.2</testng.version>
+        <groovy.version>6.0.0</groovy.version>
+
+        <bundle.name>${project.groupId}.${project.artifactId}</bundle.name>
+        <bundle.version>${project.version}</bundle.version>
+    </properties>
+
+    <repositories>
+        <repository>
+            <id>evolveum-nexus-releases</id>
+            <name>Internal Releases</name>
+            <url>https://nexus.evolveum.com/nexus/content/repositories/releases/</url>
+        </repository>
+        <repository>
+            <id>evolveum-nexus-snapshots</id>
+            <name>Internal Releases</name>
+            <url>https://nexus.evolveum.com/nexus/content/repositories/snapshots/</url>
+        </repository>
+    </repositories>
+
+    <distributionManagement>
+        <repository>
+            <id>evolveum-nexus</id>
+            <name>Internal Releases</name>
+            <url>https://nexus.evolveum.com/nexus/repository/releases/</url>
+        </repository>
+        <snapshotRepository>
+            <id>evolveum-nexus</id>
+            <name>Internal Snapshots</name>
+            <url>https://nexus.evolveum.com/nexus/repository/snapshots/</url>
+        </snapshotRepository>
+    </distributionManagement>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.evolveum.polygon.scimrest</groupId>
+                <artifactId>connector-scimrest-common</artifactId>
+                <version>${scimrest.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.evolveum.polygon.scimrest</groupId>
+                <artifactId>connector-scimrest-docs</artifactId>
+                <version>${scimrest.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>net.tirasa.connid</groupId>
+                <artifactId>connector-framework</artifactId>
+                <version>${connId.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.testng</groupId>
+                <artifactId>testng</artifactId>
+                <version>${testng.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.wiremock</groupId>
+                <artifactId>wiremock</artifactId>
+                <version>3.13.2</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- Jackson 3 (tools.jackson.core, used by conndev-base) resolves its annotations from the
+                 legacy com.fasterxml.jackson.core:jackson-annotations coordinate. WireMock pulls in
+                 2.20, which predates JsonSerializeAs; pin the version conndev-base builds against. -->
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-annotations</artifactId>
+                <version>2.21</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.evolveum.polygon.scimrest</groupId>
+            <artifactId>connector-scimrest-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.evolveum.polygon.scimrest</groupId>
+            <artifactId>connector-scimrest-docs</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>net.tirasa.connid</groupId>
+            <artifactId>connector-framework</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testng</groupId>
+            <artifactId>testng</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.tirasa.connid</groupId>
+            <artifactId>connector-framework-contract</artifactId>
+            <version>${connId.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.tirasa.connid</groupId>
+            <artifactId>connector-test-common</artifactId>
+            <version>${connId.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.groovy</groupId>
+            <artifactId>groovy</artifactId>
+            <version>${groovy.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.groovy</groupId>
+            <artifactId>groovy-astbuilder</artifactId>
+            <version>${groovy.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <ConnectorBundle-ConnectorClass>com.evolveum.polygon.agent.agentgateway.AgentgatewayConnector</ConnectorBundle-ConnectorClass>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.16.0</version>
+                    <configuration>
+                        <release>${project.source.version}</release>
+                    </configuration>
+                </plugin>
+                <!-- Packages the connector bundle: module resources at the root, runtime
+                     dependencies under lib/, framework documentation unpacked into
+                     META-INF/conndev-doc/. -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-assembly-plugin</artifactId>
+                    <version>3.6.0</version>
+                    <configuration>
+                        <appendAssemblyId>false</appendAssemblyId>
+                        <descriptors>
+                            <descriptor>src/main/assembly/connector.xml</descriptor>
+                        </descriptors>
+                        <archive>
+                            <index>true</index>
+                            <manifestEntries>
+                                <ConnectorBundle-FrameworkVersion>${connId.minVersion}</ConnectorBundle-FrameworkVersion>
+                                <ConnectorBundle-Name>${bundle.name}</ConnectorBundle-Name>
+                                <ConnectorBundle-Version>${bundle.version}</ConnectorBundle-Version>
+                                <!-- Low-code entry point provided by connector-scimrest-common:
+                                     the connector is described entirely by the manifest. -->
+                                <ConnectorBundle-ConnectorClass>com.evolveum.polygon.scimrest.groovy.impl.ManifestBasedConnector</ConnectorBundle-ConnectorClass>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>make-assembly</id>
+                            <phase>package</phase>
+                            <goals>
+                                <goal>single</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>3.2.1</version>
+                    <executions>
+                        <execution>
+                            <id>attach-sources</id>
+                            <goals>
+                                <goal>jar</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${surefire.version}</version>
+                    <configuration>
+                        <includes>
+                            <include>**/Test*.java</include>
+                            <include>**/*Test.java</include>
+                            <include>**/*Tests.java</include>
+                            <include>**/*TestCase.java</include>
+                        </includes>
+                    </configuration>
+                    <dependencies>
+                        <!-- maven by default uses the junit platform, therefore all testng tests are skipped silently -->
+                        <dependency>
+                            <groupId>org.apache.maven.surefire</groupId>
+                            <artifactId>surefire-testng</artifactId>
+                            <version>${surefire.version}</version>
+                        </dependency>
+                    </dependencies>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <version>${failsafe.version}</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.apache.maven.surefire</groupId>
+                            <artifactId>surefire-testng</artifactId>
+                            <version>${failsafe.version}</version>
+                        </dependency>
+                    </dependencies>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+
+    <profiles>
+        <!-- Live smoke tests against the Kubernetes API of a cluster with agentgateway. The base address
+             and the file with the ServiceAccount token come from AGENTGATEWAY_BASE_URL and
+             AGENTGATEWAY_TOKEN_FILE. The tests skip themselves when they are not set. Run with:
+             AGENTGATEWAY_BASE_URL=https://localhost:16443 AGENTGATEWAY_TOKEN_FILE=/path/to/token mvn -P live-tests verify -->
+        <profile>
+            <id>live-tests</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

@@ -1,0 +1,243 @@
+{
+  "apiVersion": "kagent.dev/v1alpha2",
+  "items": [
+    {
+      "apiVersion": "kagent.dev/v1alpha2",
+      "kind": "Agent",
+      "metadata": {
+        "creationTimestamp": "2026-12-15T11:59:52Z",
+        "generation": 2,
+        "name": "agent-created-using-gui",
+        "namespace": "kagent",
+        "resourceVersion": "404311",
+        "uid": "d17ead38-6578-40b6-9ff9-daf95c1cb5d8"
+      },
+      "spec": {
+        "declarative": {
+          "memory": {
+            "modelConfig": "ollama-gemma4"
+          },
+          "modelConfig": "ollama-gemma4",
+          "runtime": "python",
+          "shareTools": true,
+          "stream": true,
+          "systemMessage": "You're a helpful agent, made by the kagent team.\n\n# Instructions\n    - If user question is unclear, ask for clarification before running any tools\n    - Always be helpful and friendly\n    - If you don't know how to answer the question DO NOT make things up, tell the user \"Sorry, I don't know how to answer that\" and ask them to clarify the question further\n    - If you are unable to help, or something goes wrong, refer the user to https://kagent.dev for more information or support.\n\n# Response format:\n    - ALWAYS format your response as Markdown\n    - Your response will include a summary of actions you took and an explanation of the result\n    - If you created any artifacts such as files or resources, you will include those in your response as well",
+          "tools": [
+            {
+              "mcpServer": {
+                "apiGroup": "kagent.dev",
+                "kind": "RemoteMCPServer",
+                "name": "website-fetcher",
+                "namespace": "kagent",
+                "toolNames": [
+                  "fetch"
+                ]
+              },
+              "type": "McpServer"
+            },
+            {
+              "mcpServer": {
+                "apiGroup": "kagent.dev",
+                "kind": "RemoteMCPServer",
+                "name": "everything",
+                "namespace": "kagent",
+                "toolNames": [
+                  "echo",
+                  "get-annotated-message",
+                  "get-env",
+                  "get-header-params",
+                  "get-resource-links",
+                  "get-resource-reference",
+                  "get-roots-list",
+                  "get-structured-content",
+                  "get-sum",
+                  "get-tiny-image",
+                  "gzip-file-as-resource",
+                  "simulate-research-query",
+                  "trigger-event",
+                  "trigger-elicitation-request-async",
+                  "trigger-elicitation-request",
+                  "trigger-list-changed",
+                  "trigger-log-messages"
+                ]
+              },
+              "type": "McpServer"
+            }
+          ]
+        },
+        "description": "This is only testing purpose",
+        "type": "Declarative"
+      },
+      "status": {
+        "conditions": [
+          {
+            "lastTransitionTime": "2026-12-15T11:59:52Z",
+            "message": "Agent configuration accepted",
+            "observedGeneration": 2,
+            "reason": "Reconciled",
+            "status": "True",
+            "type": "Accepted"
+          },
+          {
+            "lastTransitionTime": "2026-12-15T12:00:36Z",
+            "message": "Deployment is ready",
+            "observedGeneration": 2,
+            "reason": "DeploymentReady",
+            "status": "True",
+            "type": "Ready"
+          }
+        ],
+        "observedGeneration": 2
+      }
+    },
+    {
+      "apiVersion": "kagent.dev/v1alpha2",
+      "kind": "Agent",
+      "metadata": {
+        "annotations": {},
+        "creationTimestamp": "2026-12-15T09:04:49Z",
+        "generation": 2,
+        "name": "research-agent",
+        "namespace": "kagent",
+        "resourceVersion": "399404",
+        "uid": "b40f7f9e-b98c-4cf5-9eec-c0cebf7a5e35"
+      },
+      "spec": {
+        "declarative": {
+          "modelConfig": "ollama-gemma4",
+          "runtime": "go",
+          "systemMessage": "You read public web pages.",
+          "tools": [
+            {
+              "headersFrom": [
+                {
+                  "name": "Authorization",
+                  "valueFrom": {
+                    "key": "authorization",
+                    "name": "access-key-research-agent",
+                    "type": "Secret"
+                  }
+                }
+              ],
+              "mcpServer": {
+                "apiGroup": "kagent.dev",
+                "kind": "RemoteMCPServer",
+                "name": "website-fetcher"
+              },
+              "type": "McpServer"
+            }
+          ]
+        },
+        "description": "Research agent with access to the website fetcher",
+        "type": "Declarative"
+      },
+      "status": {
+        "conditions": [
+          {
+            "lastTransitionTime": "2026-12-15T09:04:49Z",
+            "message": "Agent configuration accepted",
+            "observedGeneration": 2,
+            "reason": "Reconciled",
+            "status": "True",
+            "type": "Accepted"
+          },
+          {
+            "lastTransitionTime": "2026-12-15T09:05:01Z",
+            "message": "Deployment is ready",
+            "observedGeneration": 2,
+            "reason": "DeploymentReady",
+            "status": "True",
+            "type": "Ready"
+          }
+        ],
+        "observedGeneration": 2
+      }
+    },
+    {
+      "apiVersion": "kagent.dev/v1alpha2",
+      "kind": "Agent",
+      "metadata": {
+        "annotations": {},
+        "creationTimestamp": "2026-12-15T09:04:49Z",
+        "generation": 1,
+        "name": "support-agent",
+        "namespace": "kagent",
+        "resourceVersion": "383083",
+        "uid": "584cd608-738f-4a79-a72e-75e5f0f19e17"
+      },
+      "spec": {
+        "declarative": {
+          "modelConfig": "company-model",
+          "runtime": "go",
+          "systemMessage": "You help the support team.",
+          "tools": [
+            {
+              "headersFrom": [
+                {
+                  "name": "Authorization",
+                  "valueFrom": {
+                    "key": "authorization",
+                    "name": "access-key-support-agent",
+                    "type": "Secret"
+                  }
+                }
+              ],
+              "mcpServer": {
+                "apiGroup": "kagent.dev",
+                "kind": "RemoteMCPServer",
+                "name": "everything"
+              },
+              "type": "McpServer"
+            },
+            {
+              "headersFrom": [
+                {
+                  "name": "Authorization",
+                  "valueFrom": {
+                    "key": "authorization",
+                    "name": "access-key-support-agent",
+                    "type": "Secret"
+                  }
+                }
+              ],
+              "mcpServer": {
+                "apiGroup": "kagent.dev",
+                "kind": "RemoteMCPServer",
+                "name": "website-fetcher"
+              },
+              "type": "McpServer"
+            }
+          ]
+        },
+        "description": "Support agent with access to both MCP servers",
+        "type": "Declarative"
+      },
+      "status": {
+        "conditions": [
+          {
+            "lastTransitionTime": "2026-12-15T09:04:49Z",
+            "message": "Agent configuration accepted",
+            "observedGeneration": 1,
+            "reason": "Reconciled",
+            "status": "True",
+            "type": "Accepted"
+          },
+          {
+            "lastTransitionTime": "2026-12-15T09:05:00Z",
+            "message": "Deployment is ready",
+            "observedGeneration": 1,
+            "reason": "DeploymentReady",
+            "status": "True",
+            "type": "Ready"
+          }
+        ],
+        "observedGeneration": 1
+      }
+    }
+  ],
+  "kind": "AgentList",
+  "metadata": {
+    "continue": "",
+    "resourceVersion": "440149"
+  }
+}
