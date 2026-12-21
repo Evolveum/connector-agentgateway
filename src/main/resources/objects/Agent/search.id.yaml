@@ -2,7 +2,8 @@
 #
 # This work is licensed under European Union Public License v1.2. See LICENSE file for details.
 #
-# One agent by name.
+# One agent by name. name is bound to __UID__ and __NAME__, so this endpoint also serves UID and NAME filters. The
+# extractor is the same as in search.all.yaml, so a change is made in both files.
 
 objectClasses:
   Agent:

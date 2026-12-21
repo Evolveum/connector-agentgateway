@@ -10,6 +10,7 @@ import org.identityconnectors.framework.api.ConnectorFacade;
 import org.identityconnectors.framework.common.exceptions.PermissionDeniedException;
 import org.identityconnectors.framework.common.exceptions.UnknownUidException;
 import org.identityconnectors.framework.common.objects.AttributeBuilder;
+import org.identityconnectors.framework.common.objects.AttributeDeltaBuilder;
 import org.identityconnectors.framework.common.objects.Name;
 import org.identityconnectors.framework.common.objects.ObjectClass;
 import org.identityconnectors.framework.common.objects.OperationOptionsBuilder;
@@ -109,7 +110,7 @@ public class LiveSmokeIT {
     }
 
     @Test
-    public void accessKeyIsCreatedAndRevoked() {
+    public void accessKeyIsCreatedChangedAndRevoked() {
         var name = "connector-live-test";
         var uid = new Uid("gateway-access-keys/" + name);
         var options = new OperationOptionsBuilder().build();
@@ -121,6 +122,13 @@ public class LiveSmokeIT {
             assertTrue(String.valueOf(value(created, "keyHash")).matches("sha256:[0-9a-f]{64}"), "No hash");
             assertEquals(value(created, "owner"), "live-test");
 
+            facade.updateDelta(ACCESS_KEY, uid, Set.of(AttributeDeltaBuilder.build("owner", "live-test-changed"),
+                    AttributeDeltaBuilder.build("agent", "kagent/connector-live-test")), options);
+            var changed = get(facade, ACCESS_KEY, uid.getUidValue());
+            assertEquals(value(changed, "owner"), "live-test-changed");
+            assertEquals(value(changed, "agent"), "kagent/connector-live-test");
+            assertEquals(value(changed, "keyHash"), value(created, "keyHash"), "The hash must not change");
+
             facade.delete(ACCESS_KEY, uid, options);
             assertNull(get(facade, ACCESS_KEY, uid.getUidValue()), "Revoked key is still in the ConfigMap");
         } finally {
@@ -129,7 +137,7 @@ public class LiveSmokeIT {
     }
 
     @Test
-    public void agentIsCreatedAndDeleted() {
+    public void agentIsCreatedChangedAndDeleted() {
         var name = "connector-live-test";
         var options = new OperationOptionsBuilder().build();
         try {
@@ -144,6 +152,15 @@ public class LiveSmokeIT {
             assertEquals(values(created, "mcpServers"), List.of("website-fetcher"));
             assertEquals(value(created, "accessKey"), "research-agent");
 
+            facade.updateDelta(AGENT, new Uid(name), Set.of(
+                    AttributeDeltaBuilder.build("systemMessage", "You answer with two words."),
+                    AttributeDeltaBuilder.build("mcpServers", List.of("everything"), null)), options);
+            var changed = get(facade, AGENT, name);
+            assertEquals(value(changed, "systemMessage"), "You answer with two words.");
+            assertEquals(values(changed, "mcpServers"), List.of("website-fetcher", "everything"));
+            assertEquals(value(changed, "accessKey"), "research-agent", "The new tool must send the key too");
+            assertEquals(value(changed, "modelConfig"), "ollama-gemma4", "Unchanged model was lost");
+
             facade.delete(AGENT, new Uid(name), options);
         } finally {
             deleteQuietly(AGENT, new Uid(name));
@@ -154,8 +171,8 @@ public class LiveSmokeIT {
         try {
             write.run();
         } catch (PermissionDeniedException e) {
-            throw new SkipException("The ServiceAccount has no write rights. Apply deploy/connector-access/rbac.yaml"
-                    + " of agent-management: " + e.getMessage());
+            throw new SkipException("The ServiceAccount has no write rights. Apply"
+                    + " deploy/connector-access/rbac-write.yaml of agent-management: " + e.getMessage());
         }
     }
 

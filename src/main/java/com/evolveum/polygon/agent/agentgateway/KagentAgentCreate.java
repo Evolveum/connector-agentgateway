@@ -13,6 +13,7 @@ import com.evolveum.polygon.conndev.spi.ObjectCreateOperation;
 import com.evolveum.polygon.scimrest.groovy.api.HttpMethod;
 import com.evolveum.polygon.scimrest.groovy.connector.RestConnectorContext;
 import com.evolveum.polygon.scimrest.impl.rest.HttpStatusMapper.OperationKind;
+import org.identityconnectors.framework.common.exceptions.InvalidAttributeValueException;
 import org.identityconnectors.framework.common.objects.Attribute;
 import org.identityconnectors.framework.common.objects.ConnectorObject;
 import org.identityconnectors.framework.common.objects.ConnectorObjectBuilder;
@@ -24,7 +25,8 @@ import org.identityconnectors.framework.common.objects.OperationOptions;
  *
  * <p>Every MCP server in {@code mcpServers} becomes a tool. When {@code accessKey} is set, each tool sends the key
  * from the Secret {@code access-key-<accessKey>} in the {@code Authorization} header, the same way as the sample
- * agents. The key itself is created by the AccessKey object class.</p>
+ * agents. The key itself is created by the AccessKey object class. {@code accessKey} without {@code mcpServers} is
+ * rejected, because no tool would send the key.</p>
  *
  * <p>kagent does not check the model or the system message when the agent is created. A wrong value shows up later
  * in the attribute {@code ready}.</p>
@@ -51,8 +53,14 @@ final class KagentAgentCreate implements ObjectCreateOperation {
         var values = new CreateAttributes(attributes, CREATABLE);
         var name = Requests.requireName(values.required("name"), "name");
         var accessKey = values.optional("accessKey");
+        var mcpServers = values.multi("mcpServers");
         if (accessKey != null) {
             Requests.requireName(accessKey, "accessKey");
+            // The key is sent by the MCP tools. Without a tool the value would be lost without a trace.
+            if (mcpServers.isEmpty()) {
+                throw new InvalidAttributeValueException("Attribute accessKey needs at least one value in mcpServers,"
+                        + " because the MCP tools of the agent send the key");
+            }
         }
 
         var agent = Requests.JSON.createObjectNode();
@@ -72,7 +80,6 @@ final class KagentAgentCreate implements ObjectCreateOperation {
                 declarative.put(field, value);
             }
         }
-        var mcpServers = values.multi("mcpServers");
         if (!mcpServers.isEmpty()) {
             var tools = declarative.putArray("tools");
             for (var server : mcpServers) {
