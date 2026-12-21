@@ -3,7 +3,8 @@
 Low-code connector for [agentgateway](https://agentgateway.dev) in Kubernetes mode, built on the SCIMREST framework.
 In Kubernetes mode agentgateway is configured only by Kubernetes objects, so the connector works with the Kubernetes
 API and the token of a ServiceAccount. It never talks to agentgateway itself. It also reads the agents of kagent,
-which call the MCP servers through agentgateway. It can create and revoke access keys and create and delete agents.
+which call the MCP servers through agentgateway. It can create, change and revoke access keys and create, change and
+delete agents.
 
 ## Object classes
 
@@ -34,8 +35,8 @@ Secret has no `accessKey`.
 
 | Object class | Create | Delete | Update |
 |---|---|---|---|
-| `AccessKey` | Java, `AccessKeyWrite` | Java, `AccessKeyWrite` | no |
-| `Agent` | Java, `KagentAgentCreate` | YAML, `DELETE` of the `Agent` object | no |
+| `AccessKey` | Java, `AccessKeyWrite` | Java, `AccessKeyWrite` | Java, `AccessKeyWrite`: `agent`, `owner` |
+| `Agent` | Java, `KagentAgentCreate` | YAML, `DELETE` of the `Agent` object | Java, `KagentAgentUpdate`: `description`, `modelConfig`, `systemMessage`, `mcpServers`, `accessKey` |
 | `McpServer` | no | no | no |
 
 Java is used where the YAML endpoints of SCIMREST are not enough. They build the request body only from the
@@ -56,14 +57,45 @@ ConfigMap entry is changed with a JSON Patch.
 midPoint never gets the key. The connector never reads a Secret. The Secret requests always run with development mode
 off, because in development mode the REST client records request and response bodies.
 
-**Revoke an access key.** Delete first removes the Secrets with the label of the key, then the entry from the
-ConfigMap. A failed delete can therefore be repeated. The proxy rejects the key in less than a second after the entry
-is gone. A Secret created by hand has no label and stays, with a key that no longer works.
+**Change an access key.** Update changes only `agent` and `owner` in the metadata of the entry. The connector reads
+the ConfigMap, checks the label as for revoke, rebuilds the entry with the same hash and replaces it with a JSON
+Patch. A `test` of the `resourceVersion` makes the patch fail when another client changed the ConfigMap in the
+meantime. The Secret stays. The name cannot change, because it is in the UID and in the name of the Secret. A new key
+(rotation) is not an update.
+
+**Revoke an access key.** Delete reads the ConfigMap from the UID first and changes it only when it has the label
+`agentgateway.dev/apikey=true`. Other ConfigMaps hold no access keys, and their UIDs end with `UnknownUidException`.
+Then delete removes the Secrets with the label of the key, and the entry from the ConfigMap last. A failed delete can
+therefore be repeated. The proxy rejects the key in less than a second after the entry is gone. A Secret created by
+hand has no label and stays, with a key that no longer works.
 
 **Create an agent.** Create takes `__NAME__` and optionally `description`, `modelConfig`, `systemMessage`,
 `mcpServers` and `accessKey`. Every MCP server becomes a tool of kind `RemoteMCPServer`. With `accessKey`, every tool
-sends the key from the Secret `access-key-<accessKey>`. kagent does not check the model or the system message when the
-agent is created. A wrong value shows up later in `ready`.
+sends the key from the Secret `access-key-<accessKey>`. `accessKey` without `mcpServers` is rejected, because no tool
+would send the key. kagent does not check the model or the system message when the agent is created. A wrong value
+shows up later in `ready`.
+
+**Change an agent.** Update reads the agent, changes `spec` and writes the whole object back with `PUT`. The object
+carries the `resourceVersion` that was read, so Kubernetes rejects the write with HTTP 409 when another client
+changed the agent in the meantime. The kagent controller writes the status of an agent several times after a create
+or a change, and each write gives the agent a new `resourceVersion`. The connector therefore reads the agent again
+after HTTP 409 and applies the change to the new state, up to 3 times. A JSON Patch is not used, because the tools are
+a list, and a patch would need the index of each tool. The tools are changed by these rules:
+
+| Case | Result |
+|---|---|
+| Tool of another type, for example an agent as a tool | Stays as it is |
+| MCP server that stays in `mcpServers` | Its tool stays with all fields, for example a list of allowed tool names |
+| MCP server removed from `mcpServers` | Its tool is removed |
+| MCP server added to `mcpServers` | New tool as on create, with the current key |
+| `accessKey` changed | The key header of every MCP tool is replaced, other headers stay |
+| `accessKey` without an MCP tool | Rejected, as on create |
+
+`modelConfig`, `systemMessage`, `mcpServers` and `accessKey` can be changed only on a declarative agent. kagent
+restarts the pod of the agent after a change.
+
+The name of an agent or a key cannot change. midPoint can still send `__NAME__` with the current value, because the
+framework marks the derived `__NAME__` of `Agent` as updatable. Such a delta is ignored, another value is rejected.
 
 ## Configuration
 
@@ -71,7 +103,10 @@ agent is created. A wrong value shows up later in `ready`.
 |---|---|
 | `baseAddress` | Base address of the Kubernetes API server, for example `https://localhost:16443` |
 | `restTokenValue` | Token of the ServiceAccount |
-| `trustAllCertificates` | `true` only for a cluster with its own CA, such as minikube |
+| `trustAllCertificates` | `false` by default. `true` only for a cluster with its own CA, such as minikube. |
+
+The SCIMREST framework trusts every certificate by default. The connector sends the token of the ServiceAccount, so
+it turns the check on in `AgentgatewayConfiguration`, and a resource has to turn it off on purpose.
 
 All other settings are hidden in `configurationOverride.properties`. ConnId uses that file only to hide properties
 marked `ignore`. Other values in it are not applied, so the test endpoint is set in `AgentgatewayConfiguration`.
@@ -85,9 +120,9 @@ The write operations need more rights. Without them they end with `PermissionDen
 
 | Namespace | Resources | Verbs | Used by |
 |---|---|---|---|
-| `agent-demo` | `configmaps`, only `gateway-access-keys` | `patch` | create and revoke of access keys |
+| `agent-demo` | `configmaps`, only `gateway-access-keys` | `patch` | create, change and revoke of access keys |
 | `kagent` | `secrets` | `create`, `deletecollection` | create and revoke of access keys |
-| `kagent` | `agents.kagent.dev` | `create`, `delete` | create and delete of agents |
+| `kagent` | `agents.kagent.dev` | `create`, `update`, `delete` | create, change and delete of agents |
 
 In the test environment these rules are in `deploy/connector-access/rbac-write.yaml` of the repository
 `agent-management`. Kubernetes cannot limit `create` of Secrets to a name prefix, or `deletecollection` to a label.
@@ -97,7 +132,8 @@ the label `agentgateway.dev/access-key`.
 ## Building
 
 Requirements: Java 21, Maven 3.9 and access to `nexus.evolveum.com`, or the SCIMREST framework installed in the local
-Maven repository.
+Maven repository. The connector is built against SCIMREST `0.4.0-SNAPSHOT` and ConnId `1.7.2.0`, the ConnId
+version of midPoint 4.12.
 
 ```sh
 mvn clean package
@@ -113,10 +149,11 @@ mvn test
 
 | Test | Checks |
 |---|---|
-| `SchemaSmokeTest` | All object classes and their attributes are in the schema. No attribute of `AccessKey` and `Agent` is updatable, computed attributes are not creatable. |
+| `ConfigurationTest` | Defaults of the configuration: certificates are checked, the test endpoint is set. |
+| `SchemaSmokeTest` | All object classes and their attributes are in the schema. The updatable attributes of `AccessKey` and `Agent` are the ones the Java operations change, computed attributes are not creatable, no attribute of `McpServer` is writable. |
 | `MockSmokeTest` | Search and lookup by UID for all object classes against WireMock, keys without owner, the test operation, the bearer token on every request. |
-| `WriteMockTest` | Create and revoke of access keys (Secret, hash, JSON Patch, cleanup after a failed patch) and create and delete of agents against WireMock. |
-| `LiveSmokeIT` | The same reads against a real cluster, and create and delete of a test key and a test agent, in the `live-tests` profile. |
+| `WriteMockTest` | Create, change and revoke of access keys (Secret, hash, JSON Patch, cleanup after a failed patch, only labelled ConfigMaps, concurrent change) and create, change and delete of agents (kept tools and headers, key on every MCP tool, concurrent change, no rename) against WireMock. |
+| `LiveSmokeIT` | The same reads against a real cluster, and create, change and delete of a test key and a test agent, in the `live-tests` profile. |
 
 The WireMock responses in `src/test/resources/fixtures/` were recorded from the local test environment
 (repository `agent-management`). The key hashes are replaced by fake values and the managed fields are removed. The
@@ -125,9 +162,9 @@ Kubernetes error responses were recorded with server-side dry runs.
 ### Live tests
 
 The live tests use the Kubernetes API with the token of the ServiceAccount and skip themselves when the variables are
-not set. `accessKeyIsCreatedAndRevoked` and `agentIsCreatedAndDeleted` write to the cluster. They use the name
-`connector-live-test` and delete their objects at the end, also when they fail. They skip themselves when the
-account has no write rights.
+not set. `accessKeyIsCreatedChangedAndRevoked` and `agentIsCreatedChangedAndDeleted` write to the cluster. They use
+the name `connector-live-test` and delete their objects at the end, also when they fail. They skip themselves when
+the account has no write rights.
 
 | Variable | Value |
 |---|---|
@@ -155,7 +192,8 @@ ssh -i ~/.minikube/machines/minikube/id_rsa -o StrictHostKeyChecking=no -o UserK
 
 | Limitation | Reason |
 |---|---|
-| No update, no rename | The connector has no update operation. For `Agent` the framework derives `__NAME__` from `__UID__`, so `__NAME__` stays marked as updatable in the schema, but a rename fails. |
+| No rename | The name is the UID of `Agent` and part of the UID of `AccessKey`. For `Agent` and `McpServer` the framework derives `__NAME__` from `__UID__` and does not copy the flags, so `__NAME__` stays marked as creatable and updatable in the schema, but a rename fails. |
+| No key rotation | A new key for an existing entry is not an update. Rotation is done by hand. |
 | `McpServer` is read-only | A new MCP server needs a backend, a route and a change of the policy `access-keys`, three objects without a transaction. |
 | New keys only in `gateway-access-keys` | Revoke works for every labelled ConfigMap the account may patch. |
 | Namespaces fixed | `agent-demo` for agentgateway and `kagent` for agents and key Secrets, the namespaces of the local test environment. They become configuration properties later. |
@@ -166,10 +204,12 @@ ssh -i ~/.minikube/machines/minikube/id_rsa -o StrictHostKeyChecking=no -o UserK
 ```
 src/main/java/.../agentgateway/
   AgentgatewayConnector.java       adds the Java operations to the AccessKey and Agent handlers
-  AccessKeyWrite.java              create and revoke of access keys
+  AccessKeyWrite.java              create, change and revoke of access keys
   KagentAgentCreate.java           create of a kagent agent
+  KagentAgentUpdate.java           change of a kagent agent
   CreateAttributes.java            reads the attributes of a create request
-  WritableHandler.java             object class handler with extra create and delete operations
+  UpdateDeltas.java                applies the attribute deltas of an update to the values that were read
+  WritableHandler.java             object class handler with extra create, update and delete operations
   Requests.java                    HTTP calls and error mapping of the Java operations
 src/main/resources/
   connector.manifest.yaml          registers the schema, search and delete files

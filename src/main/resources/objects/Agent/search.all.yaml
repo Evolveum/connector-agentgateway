@@ -2,7 +2,8 @@
 #
 # This work is licensed under European Union Public License v1.2. See LICENSE file for details.
 #
-# All agents in the namespace kagent.
+# All agents in the namespace kagent. mcpServerNames and accessKeyName are not part of the API response, the extractor
+# adds them from spec.declarative.tools. The same extractor is in search.id.yaml, so a change is made in both files.
 
 objectClasses:
   Agent:

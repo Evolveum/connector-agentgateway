@@ -5,8 +5,9 @@
 # One access key of agentgateway. The keys are entries of ConfigMaps with the label
 # agentgateway.dev/apikey=true. The cluster stores only the SHA-256 hash of a key, never the key itself.
 # The identifier does not contain the hash, so a rotated key stays the same object with a new keyHash.
-# The connector can create and delete a key but not change it, so no attribute is updatable. Only name, agent and
-# owner can be set on create. The connector generates the key and computes keyHash.
+# The connector can create, change and delete a key. Only name, agent and owner can be set on create, and only agent
+# and owner can be changed. The name is in the UID and in the name of the Secret. The connector generates the key and
+# computes keyHash, so a new key (rotation) is not a change of an attribute.
 
 objectClasses:
   AccessKey:
@@ -30,11 +31,9 @@ objectClasses:
         jsonType: string
         description: "sha256: and the hex SHA-256 of the key"
       agent:
-        updatable: false
         jsonType: string
         description: "Agent that uses the key, <namespace>/<name>. Empty for a key without an agent"
       owner:
-        updatable: false
         jsonType: string
         description: "Person responsible for the key. Empty for a key without an owner"
       configMap:

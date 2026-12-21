@@ -4,6 +4,8 @@
 #
 # One MCP server behind agentgateway, read from an AgentgatewayBackend object. Only the first MCP target of a
 # backend is mapped. The sample backends have one target each.
+# The class is read-only. Without the flags every attribute would be creatable and updatable in the schema, and
+# midPoint would offer outbound mappings that fail only when they run.
 
 objectClasses:
   McpServer:
@@ -13,41 +15,57 @@ objectClasses:
       NAME: name
     attributes:
       name:
+        creatable: false
+        updatable: false
         jsonType: string
         description: "Name of the AgentgatewayBackend"
         json:
           path: "$.metadata.name"
       namespace:
+        creatable: false
+        updatable: false
         jsonType: string
         description: "Namespace of the AgentgatewayBackend"
         json:
           path: "$.metadata.namespace"
       targetName:
+        creatable: false
+        updatable: false
         jsonType: string
         description: "Name of the first MCP target"
         json:
           path: "$.spec.mcp.targets[0].name"
       service:
+        creatable: false
+        updatable: false
         jsonType: string
         description: "Kubernetes Service of the MCP server"
         json:
           path: "$.spec.mcp.targets[0].static.backendRef.name"
       port:
+        creatable: false
+        updatable: false
         jsonType: integer
         description: "Port of the MCP server"
         json:
           path: "$.spec.mcp.targets[0].static.port"
       mcpPath:
+        creatable: false
+        updatable: false
         jsonType: string
         description: "HTTP path of the MCP endpoint on the MCP server"
         json:
           path: "$.spec.mcp.targets[0].static.path"
       protocol:
+        creatable: false
+        updatable: false
         jsonType: string
         description: "MCP transport, for example StreamableHTTP or SSE"
         json:
           path: "$.spec.mcp.targets[0].static.protocol"
       created:
+        creatable: false
+        updatable: false
         jsonType: string
         openApiFormat: date-time
         description: "Creation time of the AgentgatewayBackend"

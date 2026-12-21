@@ -64,22 +64,40 @@ public class SchemaSmokeTest {
     }
 
     @Test
-    public void writableClassesHaveNoUpdatableAttribute() {
-        // The connector can create and delete access keys and agents, but it has no update operation.
+    public void updatableAttributesMatchTheJavaOperations() {
+        // AccessKeyWrite changes agent and owner, KagentAgentUpdate the attributes below. midPoint offers an outbound
+        // mapping only for an updatable attribute, so the flags and the Java operations must agree.
         // When __UID__ and __NAME__ are the same attribute, the framework derives __NAME__ from __UID__ and copies
-        // only the JSON path, not the flags. That __NAME__ stays updatable, and a rename fails in the connector.
-        for (var name : Set.of("AccessKey", "Agent")) {
-            for (var attribute : objectClass(name).getAttributeInfo()) {
-                if (name.equals("Agent") && attribute.getName().equals("__NAME__")) {
-                    continue;
-                }
-                assertFalse(attribute.isUpdateable(), name + "." + attribute.getName() + " is updatable");
-            }
-        }
+        // only the JSON path, not the flags. That __NAME__ of Agent stays updatable, and the connector accepts only
+        // the current name.
+        assertEquals(updatable("AccessKey"), Set.of("agent", "owner"));
+        assertEquals(updatable("Agent"),
+                Set.of("description", "modelConfig", "systemMessage", "mcpServers", "accessKey"));
         var accessKey = objectClass("AccessKey");
         assertTrue(attribute(accessKey, "owner").isCreateable());
         assertFalse(attribute(accessKey, "keyHash").isCreateable(), "keyHash is computed by the connector");
         assertFalse(attribute(objectClass("Agent"), "ready").isCreateable());
+    }
+
+    @Test
+    public void readOnlyClassHasNoWritableAttribute() {
+        // McpServer has no write operation. Without the flags in the schema midPoint would offer outbound mappings.
+        // __NAME__ is derived from __UID__ and keeps the default flags of the framework, see above.
+        for (var attribute : objectClass("McpServer").getAttributeInfo()) {
+            if (attribute.getName().equals("__NAME__")) {
+                continue;
+            }
+            assertFalse(attribute.isCreateable(), "McpServer." + attribute.getName() + " is creatable");
+            assertFalse(attribute.isUpdateable(), "McpServer." + attribute.getName() + " is updatable");
+        }
+    }
+
+    private Set<String> updatable(String name) {
+        return objectClass(name).getAttributeInfo().stream()
+                .filter(AttributeInfo::isUpdateable)
+                .map(AttributeInfo::getName)
+                .filter(attribute -> !(name.equals("Agent") && attribute.equals("__NAME__")))
+                .collect(Collectors.toSet());
     }
 
     private ObjectClassInfo objectClass(String name) {

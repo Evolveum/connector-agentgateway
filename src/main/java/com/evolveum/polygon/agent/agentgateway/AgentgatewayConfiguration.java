@@ -9,8 +9,9 @@ package com.evolveum.polygon.agent.agentgateway;
 import com.evolveum.polygon.scimrest.groovy.impl.ReadOnlyConfiguration;
 
 /**
- * Configuration of the read-only agentgateway connector. The connector reads the Kubernetes API, so only the base
- * address, the bearer token of a read-only ServiceAccount and the TLS settings are used.
+ * Configuration of the agentgateway connector. The connector works with the Kubernetes API, so only the base address,
+ * the bearer token of a ServiceAccount and the TLS settings are used. The base class has this name in the SCIMREST
+ * framework. It does not make the connector read-only.
  */
 public class AgentgatewayConfiguration extends ReadOnlyConfiguration {
 
@@ -20,5 +21,8 @@ public class AgentgatewayConfiguration extends ReadOnlyConfiguration {
         // ConnId reads configurationOverride.properties only to hide the properties marked "ignore". Other values in
         // that file are not applied, so the test endpoint is set here. It is hidden in midPoint by the override file.
         setRestTestEndpoint(TEST_ENDPOINT);
+        // The framework trusts every certificate by default. The connector sends the token of the ServiceAccount, so
+        // the certificate of the API server is checked unless the resource turns the check off.
+        setTrustAllCertificates(false);
     }
 }

@@ -23,9 +23,9 @@
         <project.target.version>21</project.target.version>
 
         <!-- SCIMREST framework. Pin to a release (e.g. 0.2.0) for stable builds. -->
-        <scimrest.version>0.2.1-SNAPSHOT</scimrest.version>
+        <scimrest.version>0.4.0-SNAPSHOT</scimrest.version>
 
-        <connId.version>1.7.0.0-M0</connId.version>
+        <connId.version>1.7.2.0</connId.version>
         <connId.minVersion>1.7.0.0</connId.minVersion>
 
         <surefire.version>3.5.2</surefire.version>
@@ -45,7 +45,7 @@
         </repository>
         <repository>
             <id>evolveum-nexus-snapshots</id>
-            <name>Internal Releases</name>
+            <name>Internal Snapshots</name>
             <url>https://nexus.evolveum.com/nexus/content/repositories/snapshots/</url>
         </repository>
     </repositories>

@@ -5,7 +5,8 @@
 # One agent in kagent, namespace kagent. mcpServerNames and accessKeyName are not part of the API response. The
 # search scripts add them from spec.declarative.tools. accessKeyName is taken from the first tool that sends the key
 # from a Secret access-key-<key>. The sample agents use one key for all their tools.
-# The connector can create and delete an agent but not change it, so no attribute is updatable.
+# The connector can create, change and delete an agent. Every attribute that can be set on create can also be changed,
+# except the name, which is the UID.
 
 objectClasses:
   Agent:
@@ -28,32 +29,27 @@ objectClasses:
         json:
           path: "$.spec.type"
       description:
-        updatable: false
         jsonType: string
         description: "Description of the agent"
         json:
           path: "$.spec.description"
       modelConfig:
-        updatable: false
         jsonType: string
         description: "Name of the ModelConfig the agent uses"
         json:
           path: "$.spec.declarative.modelConfig"
       systemMessage:
-        updatable: false
         jsonType: string
         description: "Instructions of the agent"
         json:
           path: "$.spec.declarative.systemMessage"
       mcpServers:
-        updatable: false
         jsonType: string
         multiValued: true
         description: "Names of the RemoteMCPServer objects the agent uses as tools"
         json:
           path: "$.mcpServerNames"
       accessKey:
-        updatable: false
         jsonType: string
         description: "Name of the access key the agent sends to the MCP servers, from the Secret access-key-<key>"
         json:

@@ -12,10 +12,12 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import com.evolveum.polygon.conndev.spi.ObjectCreateOperation;
 import com.evolveum.polygon.conndev.spi.ObjectDeleteOperation;
+import com.evolveum.polygon.conndev.spi.ObjectUpdateOperation;
 import com.evolveum.polygon.scimrest.groovy.api.HttpMethod;
 import com.evolveum.polygon.scimrest.groovy.connector.RestConnectorContext;
 import com.evolveum.polygon.scimrest.impl.rest.HttpStatusMapper.OperationKind;
@@ -24,37 +26,49 @@ import org.identityconnectors.framework.common.exceptions.ConfigurationException
 import org.identityconnectors.framework.common.exceptions.ConnectorException;
 import org.identityconnectors.framework.common.exceptions.UnknownUidException;
 import org.identityconnectors.framework.common.objects.Attribute;
+import org.identityconnectors.framework.common.objects.AttributeDelta;
 import org.identityconnectors.framework.common.objects.ConnectorObject;
 import org.identityconnectors.framework.common.objects.ConnectorObjectBuilder;
 import org.identityconnectors.framework.common.objects.ObjectClass;
 import org.identityconnectors.framework.common.objects.OperationOptions;
 import org.identityconnectors.framework.common.objects.Uid;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Creates and revokes access keys.
+ * Creates, changes and revokes access keys.
  *
  * <p>Create generates the key in the connector. The key goes only into the Secret {@code access-key-<name>} in the
  * namespace {@code kagent}, where an agent can reference it with {@code headersFrom}. The ConfigMap
  * {@code gateway-access-keys} gets only its SHA-256 hash with the metadata, the same format as in the setup guide.
  * midPoint never sees the key, and the connector never reads a Secret.</p>
  *
- * <p>Delete removes the Secret first and the ConfigMap entry second, so a failed delete can be repeated. The proxy
- * rejects the key in less than a second after the entry is gone. The Secret is selected by the label
+ * <p>Update changes only {@code agent} and {@code owner} in the metadata of the entry. The hash, the other fields of
+ * the entry and the Secret stay. The name is in the UID and in the name of the Secret, so it cannot change. A new key
+ * (rotation) is not an update.</p>
+ *
+ * <p>Update and delete change only a ConfigMap with the label {@code agentgateway.dev/apikey=true}. Delete removes
+ * the Secret first and the ConfigMap entry second, so a failed delete can be repeated. The proxy rejects the key in
+ * less than a second after the entry is gone. The Secret is selected by the label
  * {@code agentgateway.dev/access-key}, so only Secrets that the connector created can be deleted. A Secret created
  * by hand stays and holds a key that no longer works.</p>
  *
- * <p>Java is used because both operations need a JSON Patch of one ConfigMap entry, and create needs the generated
+ * <p>Java is used because every operation needs a JSON Patch of one ConfigMap entry, and create needs the generated
  * key. The YAML endpoints build the body only from the attributes.</p>
  */
-final class AccessKeyWrite implements ObjectCreateOperation, ObjectDeleteOperation {
+final class AccessKeyWrite implements ObjectCreateOperation, ObjectUpdateOperation, ObjectDeleteOperation {
 
     static final String OBJECT_CLASS = "AccessKey";
     static final String CONFIG_MAP = "gateway-access-keys";
     static final String KEY_LABEL = "agentgateway.dev/access-key";
+    /** Label of the ConfigMaps that agentgateway reads access keys from. */
+    static final String KEYS_LABEL = "agentgateway.dev/apikey";
 
     private static final String CONFIG_MAP_PATH = "/api/v1/namespaces/agent-demo/configmaps/{configMap}";
     private static final String SECRETS_PATH = "/api/v1/namespaces/kagent/secrets";
     private static final Set<String> CREATABLE = Set.of("name", "agent", "owner");
+    private static final Set<String> UPDATABLE = Set.of("agent", "owner");
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final HexFormat HEX = HexFormat.of();
 
@@ -136,7 +150,101 @@ final class AccessKeyWrite implements ObjectCreateOperation, ObjectDeleteOperati
     }
 
     @Override
+    public Set<AttributeDelta> updateDelta(Uid uid, Set<AttributeDelta> modifications, OperationOptions options) {
+        var key = locate(uid);
+        var raw = key.configMap().path("data").path(key.entry());
+        if (!raw.isString()) {
+            throw new UnknownUidException("Access key " + key.uid() + " not found");
+        }
+        JsonNode parsed;
+        try {
+            parsed = Requests.JSON.readTree(raw.stringValue());
+        } catch (JacksonException e) {
+            throw new ConnectorException("Access key " + key.uid() + " is not a JSON object, so it cannot be changed");
+        }
+        if (!parsed.isObject()) {
+            throw new ConnectorException("Access key " + key.uid() + " is not a JSON object, so it cannot be changed");
+        }
+        var entry = (ObjectNode) parsed;
+        var metadata = entry.path("metadata").isObject()
+                ? (ObjectNode) entry.path("metadata")
+                : entry.putObject("metadata");
+        var deltas = new UpdateDeltas(modifications, UPDATABLE, metadata.path("name").stringValue(key.entry()));
+
+        var changed = false;
+        for (var field : UPDATABLE) {
+            var current = metadata.path(field).stringValue(null);
+            var value = deltas.single(field, current);
+            if (!Objects.equals(current, value)) {
+                if (value == null) {
+                    metadata.remove(field);
+                } else {
+                    metadata.put(field, value);
+                }
+                changed = true;
+            }
+        }
+        if (!changed) {
+            return Set.of();
+        }
+
+        // The test operation makes the patch fail when another client changed the ConfigMap after it was read.
+        var patch = Requests.JSON.createArrayNode();
+        patch.addObject().put("op", "test").put("path", "/metadata/resourceVersion")
+                .put("value", key.configMap().path("metadata").path("resourceVersion").stringValue(""));
+        patch.addObject().put("op", "replace").put("path", "/data/" + pointer(key.entry()))
+                .put("value", Requests.JSON.writeValueAsString(entry));
+        var response = Requests.send(context, HttpMethod.PATCH, CONFIG_MAP_PATH, Map.of("configMap", key.name()),
+                Map.of(), Requests.JSON_PATCH, Requests.JSON.writeValueAsBytes(patch));
+        if (response.status() == 422) {
+            throw new ConnectorException("ConfigMap " + key.name() + " was changed by another client while access key "
+                    + key.uid() + " was changed. Try again.");
+        }
+        if (response.status() == 404) {
+            throw new UnknownUidException("Access key " + key.uid() + " not found");
+        }
+        if (!response.ok()) {
+            throw Requests.failure(response, OperationKind.UPDATE, key.uid());
+        }
+        return Set.of();
+    }
+
+    @Override
     public void delete(Uid uid, OperationOptions options) {
+        var key = locate(uid);
+        if (Requests.isName(key.entry())) {
+            deleteSecrets(key.entry());
+        }
+
+        var patch = Requests.JSON.createArrayNode();
+        patch.addObject().put("op", "remove").put("path", "/data/" + pointer(key.entry()));
+        var response = Requests.send(context, HttpMethod.PATCH, CONFIG_MAP_PATH, Map.of("configMap", key.name()),
+                Map.of(), Requests.JSON_PATCH, Requests.JSON.writeValueAsBytes(patch));
+        if (response.status() == 422 || response.status() == 404) {
+            // 422: the entry is not in the ConfigMap. 404: the ConfigMap does not exist.
+            throw new UnknownUidException("Access key " + key.uid() + " not found");
+        }
+        if (!response.ok()) {
+            throw Requests.failure(response, OperationKind.DELETE, key.uid());
+        }
+    }
+
+    /**
+     * The ConfigMap and the entry of an access key, read for update or delete.
+     *
+     * @param uid the UID, {@code <ConfigMap>/<entry>}
+     * @param name the name of the ConfigMap
+     * @param entry the key of the entry in the ConfigMap
+     * @param configMap the ConfigMap as read
+     */
+    private record KeyLocation(String uid, String name, String entry, JsonNode configMap) {
+    }
+
+    /**
+     * Reads the ConfigMap of a UID. Only a ConfigMap with the label of access keys is accepted. Without this check
+     * the RBAC rule of the ServiceAccount would be the only protection of other ConfigMaps in the namespace.
+     */
+    private KeyLocation locate(Uid uid) {
         var value = uid.getUidValue();
         var slash = value.indexOf('/');
         if (slash <= 0 || slash == value.length() - 1 || value.indexOf('/', slash + 1) >= 0) {
@@ -147,21 +255,21 @@ final class AccessKeyWrite implements ObjectCreateOperation, ObjectDeleteOperati
         if (!Requests.isName(configMap)) {
             throw new UnknownUidException("Not an access key UID (<ConfigMap>/<entry>): " + value);
         }
-        if (Requests.isName(entry)) {
-            deleteSecrets(entry);
+        var current = Requests.send(context, HttpMethod.GET, CONFIG_MAP_PATH, Map.of("configMap", configMap), Map.of(),
+                null, null);
+        if (current.status() == 404) {
+            throw new UnknownUidException("Access key " + value + " not found, ConfigMap " + configMap
+                    + " does not exist");
         }
-
-        var patch = Requests.JSON.createArrayNode();
-        patch.addObject().put("op", "remove").put("path", "/data/" + pointer(entry));
-        var response = Requests.send(context, HttpMethod.PATCH, CONFIG_MAP_PATH, Map.of("configMap", configMap),
-                Map.of(), Requests.JSON_PATCH, Requests.JSON.writeValueAsBytes(patch));
-        if (response.status() == 422 || response.status() == 404) {
-            // 422: the entry is not in the ConfigMap. 404: the ConfigMap does not exist.
-            throw new UnknownUidException("Access key " + value + " not found");
+        if (!current.ok()) {
+            throw Requests.failure(current, OperationKind.GET, value);
         }
-        if (!response.ok()) {
-            throw Requests.failure(response, OperationKind.DELETE, value);
+        var json = current.json();
+        if (!"true".equals(json.path("metadata").path("labels").path(KEYS_LABEL).stringValue(null))) {
+            throw new UnknownUidException("Access key " + value + " not found, ConfigMap " + configMap
+                    + " has no label " + KEYS_LABEL + "=true");
         }
+        return new KeyLocation(value, configMap, entry, json);
     }
 
     private void createSecret(String name, String key) {
