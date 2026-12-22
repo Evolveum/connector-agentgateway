@@ -26,6 +26,14 @@ an `AccessKey` does not contain the hash. A rotated key therefore stays the same
 An entry of a labelled ConfigMap without `keyHash` is not an access key and is skipped. An entry that is not valid JSON
 stops the search with an error that names the ConfigMap and the entry.
 
+Every object is found by `__UID__` or by `__NAME__`. midPoint searches by `__NAME__` when a create ends with
+`AlreadyExistsException`, to find the object that is in the way. The Kubernetes API has no request for one entry of a
+ConfigMap, so both searches of an `AccessKey` read the whole list. A key made by hand is found only by the name in its
+metadata, which can differ from the name of its entry. Keys created by the connector have the same value in both.
+
+Kubernetes returns every list in one response. The SCIMREST framework takes a response with 25 objects for one page of
+many and asks again, without an end. The list files therefore set a `pageSize` that no list reaches.
+
 `mcpServers` and `accessKey` of an `Agent` are not part of the API response. The search scripts take them from the
 tools of the agent: the names of the MCP servers, and the key from the first Secret `access-key-<key>` that a tool
 sends in the `Authorization` header. The sample agents use one key for all their tools. An agent without such a
@@ -151,7 +159,8 @@ mvn test
 |---|---|
 | `ConfigurationTest` | Defaults of the configuration: certificates are checked, the test endpoint is set. |
 | `SchemaSmokeTest` | All object classes and their attributes are in the schema. The updatable attributes of `AccessKey` and `Agent` are the ones the Java operations change, computed attributes are not creatable, no attribute of `McpServer` is writable. |
-| `MockSmokeTest` | Search and lookup by UID for all object classes against WireMock, keys without owner, the test operation, the bearer token on every request. |
+| `MockSmokeTest` | Search, lookup by UID and search by name for all object classes against WireMock, keys without owner, the test operation, the bearer token on every request. |
+| `LongListTest` | Lists around and above 25 objects are read with one request, and every object is returned once. |
 | `WriteMockTest` | Create, change and revoke of access keys (Secret, hash, JSON Patch, cleanup after a failed patch, only labelled ConfigMaps, concurrent change) and create, change and delete of agents (kept tools and headers, key on every MCP tool, concurrent change, no rename) against WireMock. |
 | `LiveSmokeIT` | The same reads against a real cluster, and create, change and delete of a test key and a test agent, in the `live-tests` profile. |
 
@@ -218,7 +227,7 @@ src/main/resources/
   objects/AccessKey/
     schema.yaml                    attributes and identifier bindings
     search.all.yaml                lists the labelled ConfigMaps and unrolls their entries
-    search.custom.groovy           lookup by UID
+    search.custom.groovy           lookup by UID and by name
   objects/McpServer/
     schema.yaml                    attributes mapped from the backend with JSONPath
     search.all.yaml                lists the backends

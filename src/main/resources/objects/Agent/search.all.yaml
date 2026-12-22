@@ -11,6 +11,10 @@ objectClasses:
       endpoints:
         - path: /apis/kagent.dev/v1alpha2/namespaces/kagent/agents
           emptyFilterSupported: true
+          # Kubernetes returns the whole list in one response. Without this value the framework takes 25 objects for a
+          # full page and sends the same request again without an end.
+          pagingSupport:
+            pageSize: 100000
           objectExtractor: |
             def result = []
             for (def agent : response.body().path("items")) {

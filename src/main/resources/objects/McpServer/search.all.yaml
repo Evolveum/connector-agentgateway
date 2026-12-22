@@ -11,4 +11,8 @@ objectClasses:
       endpoints:
         - path: /apis/agentgateway.dev/v1alpha1/namespaces/agent-demo/agentgatewaybackends
           emptyFilterSupported: true
+          # Kubernetes returns the whole list in one response. Without this value the framework takes 25 objects for a
+          # full page and sends the same request again without an end.
+          pagingSupport:
+            pageSize: 100000
           objectsPath: $.items

@@ -8,11 +8,17 @@ package com.evolveum.polygon.agent.agentgateway;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import org.identityconnectors.framework.api.ConnectorFacade;
+import org.identityconnectors.framework.common.objects.ConnectorObject;
+import org.identityconnectors.framework.common.objects.Name;
+import org.identityconnectors.framework.common.objects.ObjectClass;
+import org.identityconnectors.framework.common.objects.OperationOptionsBuilder;
+import org.identityconnectors.framework.common.objects.filter.FilterBuilder;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.values;
@@ -119,6 +125,22 @@ public class MockSmokeTest {
         assertNull(get(facade, ACCESS_KEY, "gateway-access-keys/unknown"));
     }
 
+    /** midPoint searches by __NAME__ to find the conflicting object after a create ends with "already exists". */
+    @Test
+    public void everyClassIsFoundByName() {
+        assertEquals(findByName(ACCESS_KEY, "research-agent"), List.of("gateway-access-keys/research-agent"));
+        assertEquals(findByName(MCP_SERVER, "everything"), List.of("everything"));
+        assertEquals(findByName(AGENT, "research-agent"), List.of("research-agent"));
+    }
+
+    @Test
+    public void accessKeyNameIsComparedAsAWhole() {
+        assertEquals(findByName(ACCESS_KEY, "unknown"), List.of());
+        // A UID is not a name, and a part of a name is not enough.
+        assertEquals(findByName(ACCESS_KEY, "gateway-access-keys/research-agent"), List.of());
+        assertEquals(findByName(ACCESS_KEY, "research"), List.of());
+    }
+
     @Test
     public void mcpServersAreReadFromBackends() {
         var servers = searchAll(facade, MCP_SERVER);
@@ -195,5 +217,11 @@ public class MockSmokeTest {
         assertNotNull(agent);
         assertEquals(value(agent, "systemMessage"), "You read public web pages.");
         assertEquals(value(agent, "accessKey"), "research-agent");
+    }
+
+    private List<String> findByName(ObjectClass objectClass, String name) {
+        var results = new ArrayList<ConnectorObject>();
+        facade.search(objectClass, FilterBuilder.equalTo(new Name(name)), results::add, new OperationOptionsBuilder().build());
+        return uids(results);
     }
 }
