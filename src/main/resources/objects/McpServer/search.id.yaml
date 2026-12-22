@@ -2,8 +2,8 @@
 #
 # This work is licensed under European Union Public License v1.2. See LICENSE file for details.
 #
-# Reads one AgentgatewayBackend by name. name is bound to __UID__ and __NAME__, so this endpoint also serves
-# UID and NAME filters.
+# Reads one AgentgatewayBackend by name. The name is the value of __UID__ and __NAME__, and each of them has its own
+# filter below.
 
 objectClasses:
   McpServer:
@@ -14,5 +14,10 @@ objectClasses:
           notFoundIsNoResult: true
           supportedFilters:
             - spec: attribute("name").eq().anySingleValue()
+              request: |
+                request.pathParameter("name", value)
+            # attribute("name") matches only a filter on __UID__. midPoint searches by __NAME__ when a create ends with
+            # "already exists", to find the object that is in the way.
+            - spec: attribute("__NAME__").eq().anySingleValue()
               request: |
                 request.pathParameter("name", value)
