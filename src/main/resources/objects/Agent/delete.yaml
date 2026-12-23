@@ -2,12 +2,11 @@
 #
 # This work is licensed under European Union Public License v1.2. See LICENSE file for details.
 #
-# Deletes the agent. kagent then removes its Deployment and Service. The Secret with the access key stays, it
-# belongs to the access key.
+# Deletes the agent. The Secret and the EgressPolicy of the access key stay, they belong to the access key.
 
 objectClasses:
   Agent:
     delete:
       endpoints:
         - method: DELETE
-          path: /apis/kagent.dev/v1alpha2/namespaces/kagent/agents/{id}
+          path: /apis/api.kagent.dev/v1alpha3/namespaces/kagent/agents/{id}

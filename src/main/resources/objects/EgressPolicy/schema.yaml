@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# One EgressPolicy of kagent, namespace kagent. An agent references its policies by name. A policy lists the addresses
+# that the sandbox of the agent may reach, and it can name a Secret whose value the gateway puts into the requests.
+# The class is read-only. The policy access-key-<key> is created and deleted together with its access key.
+
+objectClasses:
+  EgressPolicy:
+    description: "Network access that agents in kagent can get"
+    connId:
+      UID: name
+      NAME: name
+    attributes:
+      name:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "Name of the policy"
+        json:
+          path: "$.metadata.name"
+      origins:
+        creatable: false
+        updatable: false
+        jsonType: string
+        multiValued: true
+        description: "Allowed addresses, scheme with host and optional port"
+        json:
+          path: "$.originList"
+      created:
+        creatable: false
+        updatable: false
+        jsonType: string
+        openApiFormat: date-time
+        description: "Creation time of the policy"
+        json:
+          path: "$.metadata.creationTimestamp"

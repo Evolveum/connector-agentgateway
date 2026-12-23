@@ -25,6 +25,8 @@ import java.util.stream.IntStream;
 
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.ACCESS_KEY;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.AGENT;
+import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.EGRESS_POLICY;
+import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.HARNESS;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.MCP_SERVER;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.get;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.value;
@@ -44,7 +46,7 @@ public class LongListTest {
 
     private static final String CONFIGMAPS = "/api/v1/namespaces/agent-demo/configmaps";
     private static final String BACKENDS = "/apis/agentgateway.dev/v1alpha1/namespaces/agent-demo/agentgatewaybackends";
-    private static final String AGENTS = "/apis/kagent.dev/v1alpha2/namespaces/kagent/agents";
+    private static final String KAGENT = "/apis/api.kagent.dev/v1alpha3/namespaces/kagent/";
 
     /** Stops a search that repeats the same page. */
     private static final int HANDLER_LIMIT = 2000;
@@ -72,7 +74,8 @@ public class LongListTest {
 
     @DataProvider
     public Object[][] lists() {
-        return new Object[][]{{ACCESS_KEY, CONFIGMAPS}, {MCP_SERVER, BACKENDS}, {AGENT, AGENTS}};
+        return new Object[][]{{ACCESS_KEY, CONFIGMAPS}, {MCP_SERVER, BACKENDS}, {AGENT, KAGENT + "agents"},
+                {EGRESS_POLICY, KAGENT + "egresspolicies"}, {HARNESS, KAGENT + "harnesses"}};
     }
 
     @Test(dataProvider = "lists")

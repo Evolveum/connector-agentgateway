@@ -1,0 +1,85 @@
+{
+  "apiVersion": "api.kagent.dev/v1alpha3",
+  "items": [
+    {
+      "apiVersion": "api.kagent.dev/v1alpha3",
+      "kind": "EgressPolicy",
+      "metadata": {
+        "creationTimestamp": "2026-12-23T18:23:41Z",
+        "generation": 1,
+        "name": "access-key-research-agent",
+        "namespace": "kagent",
+        "resourceVersion": "1209823",
+        "uid": "e384821a-e647-4a97-b9b8-88f36b6e12cd"
+      },
+      "spec": {
+        "destinations": [
+          {
+            "origin": "http://agentgateway-proxy.agentgateway-system.svc.cluster.local",
+            "rules": [
+              {
+                "header": "Authorization",
+                "secretKeyRef": {
+                  "key": "authorization",
+                  "name": "access-key-research-agent"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "api.kagent.dev/v1alpha3",
+      "kind": "EgressPolicy",
+      "metadata": {
+        "creationTimestamp": "2026-12-23T18:23:41Z",
+        "generation": 1,
+        "name": "access-key-support-agent",
+        "namespace": "kagent",
+        "resourceVersion": "1209822",
+        "uid": "fedf52cf-8803-4726-a146-0f2bda5b4e14"
+      },
+      "spec": {
+        "destinations": [
+          {
+            "origin": "http://agentgateway-proxy.agentgateway-system.svc.cluster.local",
+            "rules": [
+              {
+                "header": "Authorization",
+                "secretKeyRef": {
+                  "key": "authorization",
+                  "name": "access-key-support-agent"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "api.kagent.dev/v1alpha3",
+      "kind": "EgressPolicy",
+      "metadata": {
+        "creationTimestamp": "2026-12-23T18:23:41Z",
+        "generation": 1,
+        "name": "example-com",
+        "namespace": "kagent",
+        "resourceVersion": "1209826",
+        "uid": "edfbff3f-a4f1-4901-92ef-bd6366e16906"
+      },
+      "spec": {
+        "destinations": [
+          {
+            "origin": "https://example.com"
+          }
+        ]
+      }
+    }
+  ],
+  "kind": "EgressPolicyList",
+  "metadata": {
+    "continue": "",
+    "resourceVersion": "1210318"
+  }
+}

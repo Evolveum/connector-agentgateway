@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# All egress policies in the namespace kagent. originList is not part of the API response, the extractor adds it. The
+# same extractor is in search.id.yaml, so a change is made in both files.
+
+objectClasses:
+  EgressPolicy:
+    search:
+      endpoints:
+        - path: /apis/api.kagent.dev/v1alpha3/namespaces/kagent/egresspolicies
+          emptyFilterSupported: true
+          # Kubernetes returns the whole list in one response. Without this value the framework takes 25 objects for a
+          # full page and sends the same request again without an end.
+          pagingSupport:
+            pageSize: 100000
+          objectExtractor: |
+            def result = []
+            for (def item : response.body().path("items")) {
+                def origins = item.putArray("originList")
+                for (def destination : item.path("spec").path("destinations")) {
+                    origins.add(destination.path("origin").stringValue(""))
+                }
+                result << item
+            }
+            return result

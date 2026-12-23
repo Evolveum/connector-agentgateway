@@ -2,9 +2,11 @@
 #
 # This work is licensed under European Union Public License v1.2. See LICENSE file for details.
 #
-# One agent in kagent, namespace kagent. mcpServerNames and accessKeyName are not part of the API response. The
-# search scripts add them from spec.declarative.tools. accessKeyName is taken from the first tool that sends the key
-# from a Secret access-key-<key>. The sample agents use one key for all their tools.
+# One agent in kagent 1.x, namespace kagent. mcpServerNames, skillNames, egressPolicyNames and accessKeyName are not
+# part of the API response, the search scripts add them. An agent sends its access key through an EgressPolicy
+# access-key-<key>, so accessKeyName is the name of this policy without the prefix.
+# shell and allowedDomains come from other objects, the Harness and the EgressPolicy. The scripts in resolvers.yaml read
+# them.
 # The connector can create, change and delete an agent. Every attribute that can be set on create can also be changed,
 # except the name, which is the UID.
 
@@ -21,28 +23,35 @@ objectClasses:
         description: "Name of the agent"
         json:
           path: "$.metadata.name"
-      type:
+      harness:
         creatable: false
         updatable: false
         jsonType: string
-        description: "Declarative or BYO. The connector creates only Declarative agents"
+        description: "Name of the Harness that runs the agent. The connector creates agents with kagent-default"
         json:
-          path: "$.spec.type"
+          path: "$.spec.harnessRef.name"
+      template:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "Name of the AgentTemplate. No value for an agent with its own definition"
+        json:
+          path: "$.spec.template.ref.name"
       description:
         jsonType: string
         description: "Description of the agent"
         json:
-          path: "$.spec.description"
+          path: "$.spec.template.inline.description"
       modelConfig:
         jsonType: string
         description: "Name of the ModelConfig the agent uses"
         json:
-          path: "$.spec.declarative.modelConfig"
+          path: "$.spec.template.inline.modelConfig.name"
       systemMessage:
         jsonType: string
         description: "Instructions of the agent"
         json:
-          path: "$.spec.declarative.systemMessage"
+          path: "$.spec.template.inline.systemPrompt"
       mcpServers:
         jsonType: string
         multiValued: true
@@ -51,9 +60,36 @@ objectClasses:
           path: "$.mcpServerNames"
       accessKey:
         jsonType: string
-        description: "Name of the access key the agent sends to the MCP servers, from the Secret access-key-<key>"
+        description: "Name of the access key the agent sends to the MCP servers, from the EgressPolicy access-key-<key>"
         json:
           path: "$.accessKeyName"
+      egressPolicies:
+        creatable: false
+        updatable: false
+        jsonType: string
+        multiValued: true
+        description: "Names of the EgressPolicy objects of the agent, with the policy of its access key"
+        json:
+          path: "$.egressPolicyNames"
+      shell:
+        creatable: false
+        updatable: false
+        jsonType: boolean
+        description: "True when the harness gives the agent a shell. No value for a harness with an own image"
+      skills:
+        creatable: false
+        updatable: false
+        jsonType: string
+        multiValued: true
+        description: "Names of the skills of the agent, without skills selected through plugins"
+        json:
+          path: "$.skillNames"
+      allowedDomains:
+        creatable: false
+        updatable: false
+        jsonType: string
+        multiValued: true
+        description: "Domains from the EgressPolicy objects of the agent, without addresses that kagent always allows"
       ready:
         creatable: false
         updatable: false

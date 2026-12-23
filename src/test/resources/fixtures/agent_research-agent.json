@@ -1,63 +1,89 @@
 {
-  "apiVersion": "kagent.dev/v1alpha2",
+  "apiVersion": "api.kagent.dev/v1alpha3",
   "kind": "Agent",
   "metadata": {
-    "annotations": {},
-    "creationTimestamp": "2026-12-15T09:04:49Z",
-    "generation": 2,
+    "creationTimestamp": "2026-12-23T18:23:41Z",
+    "generation": 1,
     "name": "research-agent",
     "namespace": "kagent",
-    "resourceVersion": "399404",
-    "uid": "b40f7f9e-b98c-4cf5-9eec-c0cebf7a5e35"
+    "resourceVersion": "1209945",
+    "uid": "5c946a47-d2b2-4276-93e9-a75670ffcb55"
   },
   "spec": {
-    "declarative": {
-      "modelConfig": "ollama-gemma4",
-      "runtime": "go",
-      "systemMessage": "You read public web pages.",
-      "tools": [
-        {
-          "headersFrom": [
-            {
-              "name": "Authorization",
-              "valueFrom": {
-                "key": "authorization",
-                "name": "access-key-research-agent",
-                "type": "Secret"
+    "egressPolicyRefs": [
+      {
+        "name": "access-key-research-agent"
+      }
+    ],
+    "harnessRef": {
+      "name": "kagent-default"
+    },
+    "template": {
+      "inline": {
+        "description": "Research agent with access to the website fetcher",
+        "modelConfig": {
+          "name": "ollama-gemma4"
+        },
+        "systemPrompt": "You read public web pages.",
+        "tools": [
+          {
+            "mcp": {
+              "server": {
+                "kind": "RemoteMCPServer",
+                "name": "website-fetcher"
               }
             }
-          ],
-          "mcpServer": {
-            "apiGroup": "kagent.dev",
-            "kind": "RemoteMCPServer",
-            "name": "website-fetcher"
-          },
-          "type": "McpServer"
-        }
-      ]
-    },
-    "description": "Research agent with access to the website fetcher",
-    "type": "Declarative"
+          }
+        ]
+      }
+    }
   },
   "status": {
     "conditions": [
       {
-        "lastTransitionTime": "2026-12-15T09:04:49Z",
-        "message": "Agent configuration accepted",
-        "observedGeneration": 2,
-        "reason": "Reconciled",
+        "lastTransitionTime": "2026-12-23T18:23:41Z",
+        "message": "Agent explicitly selects its template and harness",
+        "observedGeneration": 1,
+        "reason": "Accepted",
         "status": "True",
         "type": "Accepted"
       },
       {
-        "lastTransitionTime": "2026-12-15T09:05:01Z",
-        "message": "Deployment is ready",
-        "observedGeneration": 2,
-        "reason": "DeploymentReady",
+        "lastTransitionTime": "2026-12-23T18:23:41Z",
+        "message": "All requested egress grants are admitted",
+        "observedGeneration": 1,
+        "reason": "Applied",
+        "status": "True",
+        "type": "EgressPoliciesApplied"
+      },
+      {
+        "lastTransitionTime": "2026-12-23T18:23:41Z",
+        "message": "All runtime references resolved",
+        "observedGeneration": 1,
+        "reason": "Resolved",
+        "status": "True",
+        "type": "ResolvedRefs"
+      },
+      {
+        "lastTransitionTime": "2026-12-23T18:23:41Z",
+        "message": "Resolved configuration is compatible with the Harness",
+        "observedGeneration": 1,
+        "reason": "Compatible",
+        "status": "True",
+        "type": "Compatible"
+      },
+      {
+        "lastTransitionTime": "2026-12-23T18:24:15Z",
+        "message": "ActorTemplate golden snapshot is ready",
+        "observedGeneration": 1,
+        "reason": "Ready",
         "status": "True",
         "type": "Ready"
       }
     ],
-    "observedGeneration": 2
+    "desiredRevision": "a9f7a3f60cec08fb35743fac50223b1d818fbf0967d0084d0d95e3860dc7dd24",
+    "latestSuccessfulRevision": "a9f7a3f60cec08fb35743fac50223b1d818fbf0967d0084d0d95e3860dc7dd24",
+    "observedGeneration": 1,
+    "workloadImage": "ghcr.io/kagent-dev/kagent/golang-adk@sha256:6dbe1c41417233d03f1b69d8ce6dd386c7aeeef0b10a0ff657e9b37fe20c2c28"
   }
 }

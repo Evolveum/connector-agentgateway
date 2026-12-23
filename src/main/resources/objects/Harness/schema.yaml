@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# One Harness of kagent, namespace kagent. It says how an agent runs: the runtime, its image and the sandbox. Many
+# agents share one harness. The class is read-only.
+
+objectClasses:
+  Harness:
+    description: "Runtime configuration of agents in kagent"
+    connId:
+      UID: name
+      NAME: name
+    attributes:
+      name:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "Name of the harness"
+        json:
+          path: "$.metadata.name"
+      type:
+        creatable: false
+        updatable: false
+        jsonType: string
+        description: "Runtime: kagent, codex, claude or byo"
+        json:
+          path: "$.harnessType"
+      created:
+        creatable: false
+        updatable: false
+        jsonType: string
+        openApiFormat: date-time
+        description: "Creation time of the harness"
+        json:
+          path: "$.metadata.creationTimestamp"

@@ -2,14 +2,15 @@
 #
 # This work is licensed under European Union Public License v1.2. See LICENSE file for details.
 #
-# All agents in the namespace kagent. mcpServerNames and accessKeyName are not part of the API response, the extractor
-# adds them from spec.declarative.tools. The same extractor is in search.id.yaml, so a change is made in both files.
+# All agents in the namespace kagent. mcpServerNames, skillNames, egressPolicyNames and accessKeyName are not part of
+# the API response, the extractor adds them from spec. The same extractor is in search.id.yaml, so a change is made in
+# both files.
 
 objectClasses:
   Agent:
     search:
       endpoints:
-        - path: /apis/kagent.dev/v1alpha2/namespaces/kagent/agents
+        - path: /apis/api.kagent.dev/v1alpha3/namespaces/kagent/agents
           emptyFilterSupported: true
           # Kubernetes returns the whole list in one response. Without this value the framework takes 25 objects for a
           # full page and sends the same request again without an end.
@@ -18,18 +19,25 @@ objectClasses:
           objectExtractor: |
             def result = []
             for (def agent : response.body().path("items")) {
-                def names = agent.putArray("mcpServerNames")
-                for (def tool : agent.path("spec").path("declarative").path("tools")) {
-                    if (tool.path("type").stringValue(null) != "McpServer") {
-                        continue
+                def template = agent.path("spec").path("template").path("inline")
+                def servers = agent.putArray("mcpServerNames")
+                for (def tool : template.path("tools")) {
+                    def server = tool.path("mcp").path("server")
+                    if (server.has("name") && server.path("kind").stringValue("RemoteMCPServer") == "RemoteMCPServer") {
+                        servers.add(server.path("name").stringValue())
                     }
-                    names.add(tool.path("mcpServer").path("name").stringValue())
-                    for (def header : tool.path("headersFrom")) {
-                        def source = header.path("valueFrom")
-                        def secret = source.path("name").stringValue("")
-                        if (!agent.has("accessKeyName") && header.path("name").stringValue(null) == "Authorization"
-                                && source.path("type").stringValue(null) == "Secret" && secret.startsWith("access-key-")) {
-                            agent.put("accessKeyName", secret.substring("access-key-".length()))
+                }
+                def skills = agent.putArray("skillNames")
+                for (def skill : template.path("skills")) {
+                    skills.add(skill.path("name").stringValue(""))
+                }
+                def policies = agent.putArray("egressPolicyNames")
+                for (def reference : agent.path("spec").path("egressPolicyRefs")) {
+                    def policy = reference.path("name").stringValue("")
+                    if (reference.path("kind").stringValue("EgressPolicy") == "EgressPolicy") {
+                        policies.add(policy)
+                        if (!agent.has("accessKeyName") && policy.startsWith("access-key-")) {
+                            agent.put("accessKeyName", policy.substring("access-key-".length()))
                         }
                     }
                 }

@@ -59,6 +59,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
@@ -72,7 +73,8 @@ public class WriteMockTest {
     private static final String CONFIG_MAPS = "/api/v1/namespaces/agent-demo/configmaps";
     private static final String CONFIG_MAP = CONFIG_MAPS + "/gateway-access-keys";
     private static final String SECRETS = "/api/v1/namespaces/kagent/secrets";
-    private static final String AGENTS = "/apis/kagent.dev/v1alpha2/namespaces/kagent/agents";
+    private static final String AGENTS = "/apis/api.kagent.dev/v1alpha3/namespaces/kagent/agents";
+    private static final String POLICIES = "/apis/api.kagent.dev/v1alpha3/namespaces/kagent/egresspolicies";
     private static final String TOKEN = "test-token";
     private static final String CONFLICT =
             "{\"kind\":\"Status\",\"status\":\"Failure\",\"reason\":\"Conflict\",\"code\":409}";
@@ -100,6 +102,9 @@ public class WriteMockTest {
         server.stubFor(post(urlPathEqualTo(SECRETS)).willReturn(aResponse().withStatus(201)
                 .withHeader("Content-Type", "application/json").withBody("{\"kind\":\"Secret\",\"apiVersion\":\"v1\"}")));
         server.stubFor(delete(urlPathEqualTo(SECRETS)).willReturn(okJson("{\"kind\":\"SecretList\",\"items\":[]}")));
+        server.stubFor(post(urlPathEqualTo(POLICIES)).willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", "application/json").withBody("{\"kind\":\"EgressPolicy\"}")));
+        server.stubFor(delete(urlPathEqualTo(POLICIES)).willReturn(okJson("{\"kind\":\"EgressPolicyList\",\"items\":[]}")));
         server.stubFor(patch(urlPathEqualTo(CONFIG_MAP)).willReturn(okJson(fixture("configmap_gateway-access-keys.json"))));
         facade = ConnectorTestSupport.newFacade("http://localhost:" + server.port(), TOKEN, false);
     }
@@ -118,6 +123,17 @@ public class WriteMockTest {
                 "docs-agent");
         var authorization = secret.path("stringData").path("authorization").stringValue();
         assertTrue(authorization.matches("Bearer ak-[0-9a-f]{48}"), "Unexpected key format");
+
+        assertEquals(body(single(postRequestedFor(urlPathEqualTo(POLICIES)))), JSON.readTree("""
+                {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "EgressPolicy",
+                 "metadata": {"name": "access-key-docs-agent", "namespace": "kagent",
+                              "labels": {"agentgateway.dev/access-key": "docs-agent",
+                                         "app.kubernetes.io/managed-by": "midpoint"}},
+                 "spec": {"destinations": [
+                   {"origin": "http://agentgateway-proxy.agentgateway-system.svc.cluster.local",
+                    "rules": [{"header": "Authorization",
+                               "secretKeyRef": {"name": "access-key-docs-agent", "key": "authorization"}}]}]}}"""),
+                "The policy names the Secret and never holds the key");
 
         var patchRequest = single(patchRequestedFor(urlPathEqualTo(CONFIG_MAP)));
         assertEquals(patchRequest.getHeader("Content-Type"), "application/json-patch+json");
@@ -150,19 +166,50 @@ public class WriteMockTest {
 
         assertThrows(AlreadyExistsException.class,
                 () -> facade.create(ACCESS_KEY, Set.of(new Name("docs-agent")), options()));
+        server.verify(0, postRequestedFor(urlPathEqualTo(POLICIES)));
+        server.verify(0, deleteRequestedFor(urlPathEqualTo(SECRETS)));
         server.verify(0, patchRequestedFor(urlPathEqualTo(CONFIG_MAP)));
     }
 
     @Test
-    public void failedPatchRemovesTheNewSecret() {
+    public void existingPolicyStopsTheCreateAndStays() {
+        server.stubFor(post(urlPathEqualTo(POLICIES)).willReturn(aResponse().withStatus(409)
+                .withHeader("Content-Type", "application/json").withBody(fixture("status_agent_exists.json"))));
+
+        assertThrows(AlreadyExistsException.class,
+                () -> facade.create(ACCESS_KEY, Set.of(new Name("docs-agent")), options()));
+        server.verify(deleteRequestedFor(urlPathEqualTo(SECRETS))
+                .withQueryParam("labelSelector", equalTo("agentgateway.dev/access-key=docs-agent")));
+        server.verify(0, deleteRequestedFor(urlPathEqualTo(POLICIES)));
+        server.verify(0, patchRequestedFor(urlPathEqualTo(CONFIG_MAP)));
+    }
+
+    @Test
+    public void failedPolicyLeavesNoSecretAndNoPolicy() {
+        // The answer is an error, but the policy can be stored already.
+        server.stubFor(post(urlPathEqualTo(POLICIES)).willReturn(aResponse().withStatus(500)));
+
+        assertThrows(ConnectorException.class,
+                () -> facade.create(ACCESS_KEY, Set.of(new Name("docs-agent")), options()));
+        for (var path : List.of(SECRETS, POLICIES)) {
+            server.verify(deleteRequestedFor(urlPathEqualTo(path))
+                    .withQueryParam("labelSelector", equalTo("agentgateway.dev/access-key=docs-agent")));
+        }
+        server.verify(0, patchRequestedFor(urlPathEqualTo(CONFIG_MAP)));
+    }
+
+    @Test
+    public void failedPatchRemovesTheNewSecretAndPolicy() {
         // 422: the resourceVersion test failed, another client changed the ConfigMap.
         server.stubFor(patch(urlPathEqualTo(CONFIG_MAP)).willReturn(aResponse().withStatus(422)
                 .withHeader("Content-Type", "application/json").withBody(fixture("status_invalid.json"))));
 
         assertThrows(ConnectorException.class,
                 () -> facade.create(ACCESS_KEY, Set.of(new Name("docs-agent")), options()));
-        server.verify(deleteRequestedFor(urlPathEqualTo(SECRETS))
-                .withQueryParam("labelSelector", equalTo("agentgateway.dev/access-key=docs-agent")));
+        for (var path : List.of(SECRETS, POLICIES)) {
+            server.verify(deleteRequestedFor(urlPathEqualTo(path))
+                    .withQueryParam("labelSelector", equalTo("agentgateway.dev/access-key=docs-agent")));
+        }
     }
 
     @Test
@@ -179,8 +226,10 @@ public class WriteMockTest {
         facade.delete(ACCESS_KEY, new Uid("gateway-access-keys/legacy-script"), options());
 
         server.verify(getRequestedFor(urlPathEqualTo(CONFIG_MAP)));
-        server.verify(deleteRequestedFor(urlPathEqualTo(SECRETS))
-                .withQueryParam("labelSelector", equalTo("agentgateway.dev/access-key=legacy-script")));
+        for (var path : List.of(SECRETS, POLICIES)) {
+            server.verify(deleteRequestedFor(urlPathEqualTo(path))
+                    .withQueryParam("labelSelector", equalTo("agentgateway.dev/access-key=legacy-script")));
+        }
         server.verify(patchRequestedFor(urlPathEqualTo(CONFIG_MAP))
                 .withHeader("Content-Type", equalTo("application/json-patch+json"))
                 .withRequestBody(equalToJson("[{\"op\": \"remove\", \"path\": \"/data/legacy-script\"}]")));
@@ -207,6 +256,24 @@ public class WriteMockTest {
                 () -> facade.delete(ACCESS_KEY, new Uid("other/legacy-script"), options()));
         server.verify(0, deleteRequestedFor(urlPathEqualTo(SECRETS)));
         server.verify(0, patchRequestedFor(urlPathEqualTo(CONFIG_MAPS + "/other")));
+    }
+
+    @Test
+    public void revokeInAnotherConfigMapKeepsTheSecretAndPolicy() {
+        // The Secret and the policy access-key-legacy-script belong to the entry in gateway-access-keys.
+        server.stubFor(get(urlPathEqualTo(CONFIG_MAPS + "/other")).willReturn(okJson("""
+                {"kind": "ConfigMap", "apiVersion": "v1",
+                 "metadata": {"name": "other", "namespace": "agent-demo", "resourceVersion": "1",
+                              "labels": {"agentgateway.dev/apikey": "true"}},
+                 "data": {"legacy-script": "{}"}}""")));
+        server.stubFor(patch(urlPathEqualTo(CONFIG_MAPS + "/other")).willReturn(okJson("{}")));
+
+        facade.delete(ACCESS_KEY, new Uid("other/legacy-script"), options());
+
+        server.verify(patchRequestedFor(urlPathEqualTo(CONFIG_MAPS + "/other")));
+        for (var path : List.of(SECRETS, POLICIES)) {
+            server.verify(0, deleteRequestedFor(urlPathEqualTo(path)));
+        }
     }
 
     @Test
@@ -242,23 +309,33 @@ public class WriteMockTest {
 
         assertEquals(uid.getUidValue(), "docs-agent");
         server.verify(postRequestedFor(urlPathEqualTo(AGENTS)).withRequestBody(equalToJson("""
-                {"apiVersion": "kagent.dev/v1alpha2", "kind": "Agent",
+                {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "Agent",
                  "metadata": {"name": "docs-agent", "namespace": "kagent"},
-                 "spec": {"type": "Declarative", "description": "Reads documentation",
-                          "declarative": {"modelConfig": "ollama-gemma4",
-                                          "systemMessage": "You read documentation pages.",
-                                          "tools": [{"type": "McpServer",
-                                                     "mcpServer": {"apiGroup": "kagent.dev", "kind": "RemoteMCPServer",
-                                                                   "name": "website-fetcher"},
-                                                     "headersFrom": [{"name": "Authorization",
-                                                                      "valueFrom": {"type": "Secret",
-                                                                                    "name": "access-key-docs-agent",
-                                                                                    "key": "authorization"}}]}]}}}""")));
+                 "spec": {"harnessRef": {"name": "kagent-default"},
+                          "egressPolicyRefs": [{"name": "access-key-docs-agent"}],
+                          "template": {"inline": {
+                            "description": "Reads documentation",
+                            "modelConfig": {"name": "ollama-gemma4"},
+                            "systemPrompt": "You read documentation pages.",
+                            "tools": [{"mcp": {"server": {"kind": "RemoteMCPServer",
+                                                          "name": "website-fetcher"}}}]}}}}""")));
+    }
+
+    @Test
+    public void agentWithoutAKeyHasNoPolicy() {
+        server.stubFor(post(urlPathEqualTo(AGENTS)).willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", "application/json").withBody(fixture("agent_research-agent.json"))));
+
+        facade.create(AGENT, Set.of(new Name("docs-agent"), AttributeBuilder.build("mcpServers", "everything")), options());
+
+        var spec = body(single(postRequestedFor(urlPathEqualTo(AGENTS)))).path("spec");
+        assertFalse(spec.has("egressPolicyRefs"));
+        assertEquals(spec.path("template").path("inline").path("tools").size(), 1);
     }
 
     @Test
     public void accessKeyWithoutMcpServersIsRejected() {
-        // Only the MCP tools send the key, so an agent without tools would silently lose it.
+        // The key works only for MCP servers, so it would have no effect on an agent without them.
         assertThrows(InvalidAttributeValueException.class, () -> facade.create(AGENT,
                 Set.of(new Name("docs-agent"), AttributeBuilder.build("accessKey", "docs-agent")), options()));
         server.verify(0, anyRequestedFor(anyUrl()));
@@ -368,55 +445,125 @@ public class WriteMockTest {
         facade.updateDelta(AGENT, new Uid("research-agent"),
                 Set.of(AttributeDeltaBuilder.build("modelConfig", "company-model")), options());
 
-        var written = body(single(putRequestedFor(urlPathEqualTo(AGENTS + "/research-agent"))));
-        var read = JSON.readTree(fixture("agent_research-agent.json"));
-        assertEquals(written.path("metadata").path("resourceVersion").stringValue(), "399404",
-                "The write must carry the resourceVersion that was read");
-        assertEquals(written.path("spec").path("declarative").path("modelConfig").stringValue(), "company-model");
-        assertEquals(written.path("spec").path("declarative").path("tools"),
-                read.path("spec").path("declarative").path("tools"));
-        assertEquals(written.path("spec").path("declarative").path("systemMessage"),
-                read.path("spec").path("declarative").path("systemMessage"));
+        var written = writtenAgent();
+        var read = (ObjectNode) JSON.readTree(fixture("agent_research-agent.json"));
+        ((ObjectNode) read.path("spec").path("template").path("inline").path("modelConfig")).put("name", "company-model");
+        assertEquals(written, read, "Only the model changes, the resourceVersion that was read stays");
     }
 
     @Test
-    public void newMcpServerGetsTheKeyAndOtherToolsStay() {
+    public void skillsAndDomainsStayAfterAChange() {
+        server.stubFor(get(urlPathEqualTo(AGENTS + "/skills-test-agent"))
+                .willReturn(okJson(fixture("agent_skills-test-agent.json"))));
+        server.stubFor(put(urlPathEqualTo(AGENTS + "/skills-test-agent"))
+                .willReturn(okJson(fixture("agent_skills-test-agent.json"))));
+
+        facade.updateDelta(AGENT, new Uid("skills-test-agent"),
+                Set.of(AttributeDeltaBuilder.build("description", "Changed"),
+                        AttributeDeltaBuilder.build("mcpServers", List.of("everything"), null),
+                        AttributeDeltaBuilder.build("accessKey", "docs-agent")), options());
+
+        var written = body(single(putRequestedFor(urlPathEqualTo(AGENTS + "/skills-test-agent")))).path("spec");
+        var read = JSON.readTree(fixture("agent_skills-test-agent.json")).path("spec");
+        assertEquals(written.path("template").path("inline").path("description").stringValue(), "Changed");
+        assertEquals(written.path("template").path("inline").path("skills"),
+                read.path("template").path("inline").path("skills"));
+        assertEquals(written.path("egressPolicyRefs"),
+                JSON.readTree("[{\"name\": \"example-com\"}, {\"name\": \"access-key-docs-agent\"}]"));
+    }
+
+    @Test
+    public void newMcpServerIsAddedAndOtherToolsStay() {
         stubAgent(agentWithMoreTools());
 
         facade.updateDelta(AGENT, new Uid("research-agent"),
                 Set.of(AttributeDeltaBuilder.build("mcpServers", List.of("everything"), null)), options());
 
-        var tools = body(single(putRequestedFor(urlPathEqualTo(AGENTS + "/research-agent"))))
-                .path("spec").path("declarative").path("tools");
+        var spec = writtenAgent().path("spec");
+        var read = JSON.readTree(agentWithMoreTools()).path("spec");
+        var tools = spec.path("template").path("inline").path("tools");
+        var readTools = read.path("template").path("inline").path("tools");
         assertEquals(tools.size(), 3);
-        assertEquals(tools.path(0), JSON.readTree(agentWithMoreTools()).path("spec").path("declarative")
-                .path("tools").path(0), "The tool of a server that stays is kept with all its fields");
-        assertEquals(tools.path(1).path("type").stringValue(), "Agent", "A tool of another type stays");
-        assertEquals(tools.path(2), JSON.readTree("""
-                {"type": "McpServer",
-                 "mcpServer": {"apiGroup": "kagent.dev", "kind": "RemoteMCPServer", "name": "everything"},
-                 "headersFrom": [{"name": "Authorization",
-                                  "valueFrom": {"type": "Secret", "name": "access-key-research-agent",
-                                                "key": "authorization"}}]}"""));
+        assertEquals(tools.path(0), readTools.path(0), "The tool of a server that stays is kept with all its fields");
+        assertEquals(tools.path(1), readTools.path(1), "A tool of another type stays");
+        assertEquals(tools.path(2), JSON.readTree(
+                "{\"mcp\": {\"server\": {\"kind\": \"RemoteMCPServer\", \"name\": \"everything\"}}}"));
+        assertEquals(spec.path("egressPolicyRefs"), read.path("egressPolicyRefs"), "The key of the agent stays");
     }
 
     @Test
-    public void newAccessKeyIsSentByEveryMcpTool() {
+    public void allToolsOfAServerThatStaysAreKept() {
+        // Two tools of one server are valid, for example reading without an approval and writing with one.
+        var agent = (ObjectNode) JSON.readTree(agentWithMoreTools());
+        var tools = (ArrayNode) agent.path("spec").path("template").path("inline").path("tools");
+        var second = (ObjectNode) tools.path(0).deepCopy();
+        ((ObjectNode) second.path("mcp")).put("requireApproval", true).putArray("tools").add("write");
+        tools.add(second);
+        stubAgent(JSON.writeValueAsString(agent));
+
+        facade.updateDelta(AGENT, new Uid("research-agent"),
+                Set.of(AttributeDeltaBuilder.build("mcpServers", List.of("everything"), null)), options());
+
+        var written = writtenAgent().path("spec").path("template").path("inline").path("tools");
+        assertEquals(written.size(), 4);
+        for (var i = 0; i < 3; i++) {
+            assertEquals(written.path(i), tools.path(i));
+        }
+        assertEquals(written.path(3).path("mcp").path("server").path("name").stringValue(), "everything");
+    }
+
+    @Test
+    public void newModelDoesNotKeepTheNamespaceOfTheOldOne() {
+        var agent = (ObjectNode) JSON.readTree(fixture("agent_research-agent.json"));
+        ((ObjectNode) agent.path("spec").path("template").path("inline").path("modelConfig")).put("namespace", "models");
+        stubAgent(JSON.writeValueAsString(agent));
+
+        facade.updateDelta(AGENT, new Uid("research-agent"),
+                Set.of(AttributeDeltaBuilder.build("modelConfig", "company-model")), options());
+
+        assertEquals(writtenAgent().path("spec").path("template").path("inline").path("modelConfig"),
+                JSON.readTree("{\"name\": \"company-model\"}"));
+    }
+
+    @Test
+    public void newAccessKeyReplacesOnlyThePolicyOfTheKey() {
         stubAgent(agentWithMoreTools());
 
         facade.updateDelta(AGENT, new Uid("research-agent"),
                 Set.of(AttributeDeltaBuilder.build("accessKey", "docs-agent")), options());
 
-        var tools = body(single(putRequestedFor(urlPathEqualTo(AGENTS + "/research-agent"))))
-                .path("spec").path("declarative").path("tools");
-        assertEquals(tools.path(0).path("headersFrom"), JSON.readTree("""
-                [{"name": "X-Tenant", "valueFrom": {"type": "Secret", "name": "tenant", "key": "id"}},
-                 {"name": "Authorization",
-                  "valueFrom": {"type": "Secret", "name": "access-key-docs-agent", "key": "authorization"}}]"""),
-                "Other headers stay, the key header is replaced");
-        assertEquals(tools.path(0).path("mcpServer").path("toolNames").size(), 1);
-        assertEquals(tools.path(1), JSON.readTree(agentWithMoreTools()).path("spec").path("declarative")
-                .path("tools").path(1));
+        var spec = writtenAgent().path("spec");
+        assertEquals(spec.path("egressPolicyRefs"),
+                JSON.readTree("[{\"name\": \"example-com\"}, {\"name\": \"access-key-docs-agent\"}]"));
+        assertEquals(spec.path("template"), JSON.readTree(agentWithMoreTools()).path("spec").path("template"));
+    }
+
+    @Test
+    public void removedAccessKeyLeavesNoEmptyList() {
+        stubAgent(fixture("agent_research-agent.json"));
+
+        facade.updateDelta(AGENT, new Uid("research-agent"),
+                Set.of(AttributeDeltaBuilder.build("accessKey", List.of())), options());
+
+        assertFalse(writtenAgent().path("spec").has("egressPolicyRefs"));
+    }
+
+    @Test
+    public void onlyTheKeyOfAnAgentWithASharedTemplateCanChange() {
+        var agent = (ObjectNode) JSON.readTree(fixture("agent_research-agent.json"));
+        ((ObjectNode) agent.path("spec")).putObject("template").putObject("ref").put("name", "shared-research");
+        stubAgent(JSON.writeValueAsString(agent));
+
+        var e = expectThrows(InvalidAttributeValueException.class, () -> facade.updateDelta(AGENT,
+                new Uid("research-agent"), Set.of(AttributeDeltaBuilder.build("systemMessage", "Changed")), options()));
+        assertTrue(e.getMessage().contains("shared-research"), e.getMessage());
+        server.verify(0, putRequestedFor(urlPathEqualTo(AGENTS + "/research-agent")));
+
+        facade.updateDelta(AGENT, new Uid("research-agent"),
+                Set.of(AttributeDeltaBuilder.build("accessKey", "docs-agent")), options());
+        var spec = writtenAgent().path("spec");
+        assertEquals(spec.path("egressPolicyRefs"), JSON.readTree("[{\"name\": \"access-key-docs-agent\"}]"));
+        assertEquals(spec.path("template"), agent.path("spec").path("template"));
     }
 
     @Test
@@ -487,18 +634,21 @@ public class WriteMockTest {
     }
 
     /**
-     * The recorded research-agent with what the connector must keep: a list of allowed tool names and a second header
-     * on its MCP tool, and a tool of another type.
+     * The recorded research-agent with what the connector must keep: a list of allowed tool names on its MCP tool, a
+     * tool of another type and a policy with a domain.
      */
     private static String agentWithMoreTools() {
         var agent = (ObjectNode) JSON.readTree(fixture("agent_research-agent.json"));
-        var tools = (ArrayNode) agent.path("spec").path("declarative").path("tools");
-        var mcpTool = (ObjectNode) tools.path(0);
-        ((ObjectNode) mcpTool.path("mcpServer")).putArray("toolNames").add("fetch");
-        ((ArrayNode) mcpTool.path("headersFrom")).insert(0, JSON.readTree("""
-                {"name": "X-Tenant", "valueFrom": {"type": "Secret", "name": "tenant", "key": "id"}}"""));
-        tools.add(JSON.readTree("{\"type\": \"Agent\", \"agent\": {\"name\": \"helper-agent\"}}"));
+        var spec = (ObjectNode) agent.path("spec");
+        var tools = (ArrayNode) spec.path("template").path("inline").path("tools");
+        ((ObjectNode) tools.path(0).path("mcp")).putArray("tools").add("fetch");
+        tools.add(JSON.readTree("{\"subAgent\": {\"templateRef\": {\"name\": \"helper\"}}}"));
+        ((ArrayNode) spec.path("egressPolicyRefs")).insert(0, JSON.readTree("{\"name\": \"example-com\"}"));
         return JSON.writeValueAsString(agent);
+    }
+
+    private static JsonNode writtenAgent() {
+        return body(single(putRequestedFor(urlPathEqualTo(AGENTS + "/research-agent"))));
     }
 
     private static JsonNode entryInFixture(String entry) {

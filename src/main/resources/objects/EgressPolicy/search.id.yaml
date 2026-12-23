@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# One EgressPolicy by name. The name is the value of __UID__ and __NAME__, and each of them has its own filter below.
+
+objectClasses:
+  EgressPolicy:
+    search:
+      endpoints:
+        - path: /apis/api.kagent.dev/v1alpha3/namespaces/kagent/egresspolicies/{name}
+          singleResult: true
+          notFoundIsNoResult: true
+          supportedFilters:
+            - spec: attribute("name").eq().anySingleValue()
+              request: |
+                request.pathParameter("name", value)
+            - spec: attribute("__NAME__").eq().anySingleValue()
+              request: |
+                request.pathParameter("name", value)
+          objectExtractor: |
+            def item = response.body()
+            def origins = item.putArray("originList")
+            for (def destination : item.path("spec").path("destinations")) {
+                origins.add(destination.path("origin").stringValue(""))
+            }
+            return [item]

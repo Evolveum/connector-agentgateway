@@ -1,0 +1,45 @@
+{
+  "apiVersion": "api.kagent.dev/v1alpha3",
+  "items": [
+    {
+      "apiVersion": "api.kagent.dev/v1alpha3",
+      "kind": "Harness",
+      "metadata": {
+        "annotations": {
+          "meta.helm.sh/release-name": "kagent",
+          "meta.helm.sh/release-namespace": "kagent"
+        },
+        "creationTimestamp": "2026-12-23T18:23:05Z",
+        "generation": 1,
+        "labels": {
+          "app.kubernetes.io/instance": "kagent",
+          "app.kubernetes.io/managed-by": "Helm",
+          "app.kubernetes.io/name": "kagent",
+          "app.kubernetes.io/part-of": "kagent",
+          "app.kubernetes.io/version": "1.1.1",
+          "helm.sh/chart": "kagent-1.1.1"
+        },
+        "name": "kagent-default",
+        "namespace": "kagent",
+        "resourceVersion": "1209647",
+        "uid": "06a990d6-8996-464c-8d63-b30a50d2d202"
+      },
+      "spec": {
+        "kagent": {},
+        "substrate": {
+          "snapshotPolicy": {
+            "location": "s3://ate-snapshots/kagent/"
+          },
+          "workerPoolRef": {
+            "name": "kagent-default"
+          }
+        }
+      }
+    }
+  ],
+  "kind": "HarnessList",
+  "metadata": {
+    "continue": "",
+    "resourceVersion": "1210318"
+  }
+}

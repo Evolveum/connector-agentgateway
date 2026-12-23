@@ -7,6 +7,7 @@
 package com.evolveum.polygon.agent.agentgateway;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -30,32 +31,30 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <p>The connector reads the agent, changes {@code spec} and writes the whole object back with {@code PUT}. The
  * object carries the {@code resourceVersion} that was read, so Kubernetes rejects the write with HTTP 409 when another
- * client changed the agent in the meantime. A JSON Patch is not used, because the tools are a list, and a patch
- * would need the index of each tool.</p>
+ * client changed the agent in the meantime. A JSON Patch is not used, because the tools and the policies are lists, and
+ * a patch would need the index of each item.</p>
  *
  * <p>The kagent controller writes the status of an agent several times after a create or a change, and every write
- * gives the agent a new {@code resourceVersion}. A change shortly after a create therefore often gets HTTP 409
- * (seen in the live test on 2026-12-21). The connector then reads the agent again and applies the deltas to the new
- * state, up to {@value #ATTEMPTS} times. Nothing is overwritten blindly, because every attempt starts from a fresh
- * read.</p>
+ * gives the agent a new {@code resourceVersion}. A change shortly after a create therefore can get HTTP 409. The
+ * connector then reads the agent again and applies the deltas to the new state, up to {@value #ATTEMPTS} times.
+ * Nothing is overwritten blindly, because every attempt starts from a fresh read.</p>
  *
- * <p>Only the tools that the attributes describe are changed. A tool of another type stays as it is. A tool of an MCP
- * server that stays in {@code mcpServers} is kept with all its fields, for example a list of allowed tool names. A
- * removed server loses its tool, and a new server gets a tool in the same form as on create. A change of
- * {@code accessKey} rewrites the key header of every MCP tool and keeps the other headers. {@code accessKey} without
- * an MCP tool is rejected, as on create.</p>
+ * <p>Only what the attributes describe is changed. A tool of another type stays as it is. A tool of an MCP server that
+ * stays in {@code mcpServers} is kept with all its fields, for example a list of allowed tool names, also when the
+ * agent has more tools of the same server. A removed server loses its tools, and a new server gets a tool in the same
+ * form as on create. A change of {@code accessKey} replaces
+ * the reference to the policy of the key and keeps the other policies, which allow more domains. {@code accessKey}
+ * without an MCP server is rejected, as on create.</p>
  *
- * <p>{@code modelConfig}, {@code systemMessage}, {@code mcpServers} and {@code accessKey} belong to declarative
- * agents. They cannot be changed on an agent of another type.</p>
+ * <p>An agent can take its definition from an {@code AgentTemplate}, which other agents may share. Only the access key
+ * of such an agent can be changed.</p>
  */
 final class KagentAgentUpdate implements ObjectUpdateOperation {
 
-    private static final String AGENT_PATH = "/apis/kagent.dev/v1alpha2/namespaces/kagent/agents/{name}";
-    private static final String KEY_SECRET_PREFIX = "access-key-";
     private static final int ATTEMPTS = 3;
     private static final Set<String> UPDATABLE =
             Set.of("description", "modelConfig", "systemMessage", "mcpServers", "accessKey");
-    private static final Set<String> DECLARATIVE = Set.of("modelConfig", "systemMessage", "mcpServers", "accessKey");
+    private static final Set<String> IN_TEMPLATE = Set.of("description", "modelConfig", "systemMessage", "mcpServers");
 
     private final RestConnectorContext context;
 
@@ -95,7 +94,8 @@ final class KagentAgentUpdate implements ObjectUpdateOperation {
 
     /** Reads the agent, applies the deltas and writes it back. Returns the answer of the write. */
     private Requests.Response write(String name, UpdateDeltas deltas) {
-        var current = Requests.send(context, HttpMethod.GET, AGENT_PATH, Map.of("name", name), Map.of(), null, null);
+        var current = Requests.send(context, HttpMethod.GET, Kagent.AGENT_PATH, Map.of("name", name), Map.of(), null,
+                null);
         if (current.status() == 404) {
             throw new UnknownUidException("Agent " + name + " not found in namespace kagent");
         }
@@ -104,130 +104,117 @@ final class KagentAgentUpdate implements ObjectUpdateOperation {
         }
         var agent = (ObjectNode) current.json();
         var spec = object(agent, "spec");
-        if (DECLARATIVE.stream().anyMatch(deltas::changes)
-                && !"Declarative".equals(spec.path("type").stringValue(null))) {
-            throw new InvalidAttributeValueException("Agent " + name + " is not a declarative agent, so "
-                    + DECLARATIVE + " cannot be changed");
+        var source = object(spec, "template");
+        var shared = source.path("ref").path("name").stringValue(null);
+        if (shared != null && IN_TEMPLATE.stream().anyMatch(deltas::changes)) {
+            throw new InvalidAttributeValueException("Agent " + name + " uses the AgentTemplate " + shared + ", so "
+                    + IN_TEMPLATE + " cannot be changed on the agent");
         }
 
-        setText(spec, "description", deltas);
-        var declarative = object(spec, "declarative");
-        setText(declarative, "modelConfig", deltas);
-        setText(declarative, "systemMessage", deltas);
-        if (deltas.changes("mcpServers") || deltas.changes("accessKey")) {
-            declarative.set("tools", tools(declarative.path("tools"), deltas));
+        if (shared == null) {
+            var template = object(source, "inline");
+            setText(template, "description", "description", deltas);
+            setText(template, "systemPrompt", "systemMessage", deltas);
+            if (deltas.changes("modelConfig")) {
+                var model = deltas.single("modelConfig", template.path("modelConfig").path("name").stringValue(null));
+                if (model == null) {
+                    template.remove("modelConfig");
+                } else if (!model.equals(template.path("modelConfig").path("name").stringValue(null))) {
+                    // A new object, because the old reference can also name the namespace of the old model.
+                    template.putObject("modelConfig").put("name", model);
+                }
+            }
+            if (deltas.changes("mcpServers") || deltas.changes("accessKey")) {
+                setServersAndKey(spec, template, deltas);
+            }
+        } else if (deltas.changes("accessKey")) {
+            setPolicies(spec, deltas.single("accessKey", currentKey(spec)));
         }
 
-        return Requests.send(context, HttpMethod.PUT, AGENT_PATH, Map.of("name", name), Map.of(),
+        return Requests.send(context, HttpMethod.PUT, Kagent.AGENT_PATH, Map.of("name", name), Map.of(),
                 Requests.APPLICATION_JSON, Requests.JSON.writeValueAsBytes(agent));
     }
 
-    /** The new list of tools. The rules are in the class comment. */
-    private static ArrayNode tools(JsonNode current, UpdateDeltas deltas) {
+    /** Changes the tools and the policy of the access key. The rules are in the class comment. */
+    private static void setServersAndKey(ObjectNode spec, ObjectNode template, UpdateDeltas deltas) {
+        var current = template.path("tools");
         var currentServers = new ArrayList<String>();
-        String currentKey = null;
         for (var tool : current) {
-            if (isMcpTool(tool)) {
-                currentServers.add(tool.path("mcpServer").path("name").stringValue(""));
-                if (currentKey == null) {
-                    currentKey = keyOf(tool);
-                }
+            var server = Kagent.mcpServerOf(tool);
+            if (server != null) {
+                currentServers.add(server);
             }
         }
         var servers = deltas.multi("mcpServers", currentServers);
-        var key = deltas.single("accessKey", currentKey);
         servers.forEach(server -> Requests.requireName(server, "mcpServers"));
-        if (key != null) {
-            Requests.requireName(key, "accessKey");
-            if (servers.isEmpty()) {
-                throw new InvalidAttributeValueException("Attribute accessKey needs at least one value in mcpServers,"
-                        + " because the MCP tools of the agent send the key");
-            }
+        var key = deltas.single("accessKey", currentKey(spec));
+        if (key != null && servers.isEmpty()) {
+            throw new InvalidAttributeValueException("Attribute accessKey needs at least one value in mcpServers,"
+                    + " because the agent uses the key only for its MCP servers");
         }
-        var rewriteKey = deltas.changes("accessKey");
+        if (deltas.changes("mcpServers")) {
+            template.set("tools", tools(current, servers));
+        }
+        if (deltas.changes("accessKey")) {
+            setPolicies(spec, key);
+        }
+    }
 
+    private static ArrayNode tools(JsonNode current, List<String> servers) {
         var tools = Requests.JSON.createArrayNode();
         var kept = new ArrayList<String>();
         for (var tool : current) {
-            if (!isMcpTool(tool)) {
+            var server = Kagent.mcpServerOf(tool);
+            if (server == null) {
                 tools.add(tool.deepCopy());
-                continue;
-            }
-            var server = tool.path("mcpServer").path("name").stringValue("");
-            if (servers.contains(server) && !kept.contains(server)) {
-                var copy = (ObjectNode) tool.deepCopy();
-                if (rewriteKey) {
-                    setKey(copy, key);
-                }
-                tools.add(copy);
+            } else if (servers.contains(server)) {
+                tools.add(tool.deepCopy());
                 kept.add(server);
             }
         }
         for (var server : servers) {
             if (!kept.contains(server)) {
-                var tool = tools.addObject();
-                tool.put("type", "McpServer");
-                tool.putObject("mcpServer")
-                        .put("apiGroup", "kagent.dev")
-                        .put("kind", "RemoteMCPServer")
-                        .put("name", server);
-                setKey(tool, key);
+                Kagent.addMcpTool(tools, server);
             }
         }
         return tools;
     }
 
-    /** A tool of type McpServer, the same test as in the search scripts. */
-    private static boolean isMcpTool(JsonNode tool) {
-        return "McpServer".equals(tool.path("type").stringValue(null));
-    }
-
-    /** The key that a tool sends from a Secret {@code access-key-<key>}, or null. */
-    private static String keyOf(JsonNode tool) {
-        for (var header : tool.path("headersFrom")) {
-            if (isKeyHeader(header)) {
-                return header.path("valueFrom").path("name").stringValue("").substring(KEY_SECRET_PREFIX.length());
+    /** The key of the first policy {@code access-key-<key>} of the agent, or null. */
+    private static String currentKey(ObjectNode spec) {
+        for (var reference : spec.path("egressPolicyRefs")) {
+            var key = Kagent.accessKeyOf(reference);
+            if (key != null) {
+                return key;
             }
         }
         return null;
     }
 
-    /** Replaces the key header of a tool. Other headers stay. A null key only removes the header. */
-    private static void setKey(ObjectNode tool, String key) {
-        var headers = Requests.JSON.createArrayNode();
-        for (var header : tool.path("headersFrom")) {
-            if (!isKeyHeader(header)) {
-                headers.add(header.deepCopy());
+    /** Replaces the policy of the access key. Other policies stay. A null key only removes the policy. */
+    private static void setPolicies(ObjectNode spec, String key) {
+        var references = Requests.JSON.createArrayNode();
+        for (var reference : spec.path("egressPolicyRefs")) {
+            if (Kagent.accessKeyOf(reference) == null) {
+                references.add(reference.deepCopy());
             }
         }
         if (key != null) {
-            headers.addObject()
-                    .put("name", "Authorization")
-                    .putObject("valueFrom")
-                    .put("type", "Secret")
-                    .put("name", KEY_SECRET_PREFIX + key)
-                    .put("key", "authorization");
+            references.addObject().put("name", Kagent.KEY_PREFIX + Requests.requireName(key, "accessKey"));
         }
-        if (headers.isEmpty()) {
-            tool.remove("headersFrom");
+        if (references.isEmpty()) {
+            spec.remove("egressPolicyRefs");
         } else {
-            tool.set("headersFrom", headers);
+            spec.set("egressPolicyRefs", references);
         }
     }
 
-    private static boolean isKeyHeader(JsonNode header) {
-        var source = header.path("valueFrom");
-        return "Authorization".equals(header.path("name").stringValue(null))
-                && "Secret".equals(source.path("type").stringValue(null))
-                && source.path("name").stringValue("").startsWith(KEY_SECRET_PREFIX);
-    }
-
-    private static void setText(ObjectNode target, String field, UpdateDeltas deltas) {
-        if (!deltas.changes(field)) {
+    private static void setText(ObjectNode target, String field, String attribute, UpdateDeltas deltas) {
+        if (!deltas.changes(attribute)) {
             return;
         }
         var current = target.path(field).stringValue(null);
-        var value = deltas.single(field, current);
+        var value = deltas.single(attribute, current);
         if (value == null) {
             target.remove(field);
         } else if (!Objects.equals(current, value)) {
