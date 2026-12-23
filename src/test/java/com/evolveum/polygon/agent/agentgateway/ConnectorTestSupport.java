@@ -30,6 +30,8 @@ final class ConnectorTestSupport {
     static final ObjectClass ACCESS_KEY = new ObjectClass("AccessKey");
     static final ObjectClass MCP_SERVER = new ObjectClass("McpServer");
     static final ObjectClass AGENT = new ObjectClass("Agent");
+    static final ObjectClass EGRESS_POLICY = new ObjectClass("EgressPolicy");
+    static final ObjectClass HARNESS = new ObjectClass("Harness");
 
     private ConnectorTestSupport() {
     }

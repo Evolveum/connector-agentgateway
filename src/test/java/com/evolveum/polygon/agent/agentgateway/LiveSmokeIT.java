@@ -27,6 +27,7 @@ import java.util.Set;
 
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.ACCESS_KEY;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.AGENT;
+import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.EGRESS_POLICY;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.MCP_SERVER;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.get;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.searchAll;
@@ -107,6 +108,21 @@ public class LiveSmokeIT {
         var support = get(facade, AGENT, "support-agent");
         assertEquals(value(support, "accessKey"), "support-agent");
         assertEquals(values(support, "mcpServers"), List.of("everything", "website-fetcher"));
+        assertEquals(value(support, "harness"), "kagent-default");
+        assertEquals(value(support, "shell"), true);
+        assertEquals(values(support, "allowedDomains"), List.of());
+    }
+
+    /** The agent is optional in the test environment, deploy/kagent/skills-test-agent.yaml. */
+    @Test
+    public void skillAndDomainOfTheTestAgentAreFound() {
+        var agent = get(facade, AGENT, "skills-test-agent");
+        if (agent == null) {
+            throw new SkipException("The agent skills-test-agent is not deployed");
+        }
+        assertEquals(value(agent, "shell"), true);
+        assertEquals(values(agent, "skills"), List.of("helm-release-management"));
+        assertEquals(values(agent, "allowedDomains"), List.of("example.com"));
     }
 
     @Test
@@ -121,6 +137,9 @@ public class LiveSmokeIT {
             assertNotNull(created, "Created key is not readable");
             assertTrue(String.valueOf(value(created, "keyHash")).matches("sha256:[0-9a-f]{64}"), "No hash");
             assertEquals(value(created, "owner"), "live-test");
+            var policy = get(facade, EGRESS_POLICY, "access-key-" + name);
+            assertNotNull(policy, "The key has no policy, so no agent can use it");
+            assertEquals(values(policy, "origins").size(), 1);
 
             facade.updateDelta(ACCESS_KEY, uid, Set.of(AttributeDeltaBuilder.build("owner", "live-test-changed"),
                     AttributeDeltaBuilder.build("agent", "kagent/connector-live-test")), options);
@@ -131,6 +150,7 @@ public class LiveSmokeIT {
 
             facade.delete(ACCESS_KEY, uid, options);
             assertNull(get(facade, ACCESS_KEY, uid.getUidValue()), "Revoked key is still in the ConfigMap");
+            assertNull(get(facade, EGRESS_POLICY, "access-key-" + name), "The policy of a revoked key stays");
         } finally {
             deleteQuietly(ACCESS_KEY, uid);
         }
@@ -158,7 +178,7 @@ public class LiveSmokeIT {
             var changed = get(facade, AGENT, name);
             assertEquals(value(changed, "systemMessage"), "You answer with two words.");
             assertEquals(values(changed, "mcpServers"), List.of("website-fetcher", "everything"));
-            assertEquals(value(changed, "accessKey"), "research-agent", "The new tool must send the key too");
+            assertEquals(value(changed, "accessKey"), "research-agent", "The key must stay");
             assertEquals(value(changed, "modelConfig"), "ollama-gemma4", "Unchanged model was lost");
 
             facade.delete(AGENT, new Uid(name), options);

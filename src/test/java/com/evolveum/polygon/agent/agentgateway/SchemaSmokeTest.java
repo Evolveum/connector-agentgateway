@@ -12,6 +12,7 @@ import org.identityconnectors.framework.common.objects.Schema;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -57,10 +58,22 @@ public class SchemaSmokeTest {
         var agent = objectClass("Agent");
 
         assertTrue(attributeNames(agent).containsAll(
-                Set.of("__UID__", "__NAME__", "type", "description", "modelConfig", "systemMessage", "mcpServers",
-                        "accessKey", "ready", "created")),
+                Set.of("__UID__", "__NAME__", "harness", "template", "description", "modelConfig", "systemMessage",
+                        "mcpServers", "accessKey", "egressPolicies", "shell", "skills", "allowedDomains", "ready",
+                        "created")),
                 "Agent attributes: " + attributeNames(agent));
         assertTrue(attribute(agent, "mcpServers").isMultiValued());
+        assertEquals(attribute(agent, "shell").getType(), Boolean.class);
+        assertTrue(attribute(agent, "skills").isMultiValued());
+        assertTrue(attribute(agent, "egressPolicies").isMultiValued());
+        assertTrue(attribute(agent, "allowedDomains").isMultiValued());
+    }
+
+    @Test
+    public void attributesOfTheClassesThatDescribeTheSandbox() {
+        assertEquals(attributeNames(objectClass("Harness")), Set.of("__UID__", "__NAME__", "type", "created"));
+        assertEquals(attributeNames(objectClass("EgressPolicy")), Set.of("__UID__", "__NAME__", "origins", "created"));
+        assertTrue(attribute(objectClass("EgressPolicy"), "origins").isMultiValued());
     }
 
     @Test
@@ -76,19 +89,24 @@ public class SchemaSmokeTest {
         var accessKey = objectClass("AccessKey");
         assertTrue(attribute(accessKey, "owner").isCreateable());
         assertFalse(attribute(accessKey, "keyHash").isCreateable(), "keyHash is computed by the connector");
-        assertFalse(attribute(objectClass("Agent"), "ready").isCreateable());
+        for (var computed : List.of("harness", "template", "egressPolicies", "ready", "shell", "skills",
+                "allowedDomains")) {
+            assertFalse(attribute(objectClass("Agent"), computed).isCreateable(), computed + " is read-only");
+        }
     }
 
     @Test
-    public void readOnlyClassHasNoWritableAttribute() {
-        // McpServer has no write operation. Without the flags in the schema midPoint would offer outbound mappings.
+    public void readOnlyClassesHaveNoWritableAttribute() {
+        // These classes have no write operation. Without the flags in the schema midPoint would offer outbound mappings.
         // __NAME__ is derived from __UID__ and keeps the default flags of the framework, see above.
-        for (var attribute : objectClass("McpServer").getAttributeInfo()) {
-            if (attribute.getName().equals("__NAME__")) {
-                continue;
+        for (var name : List.of("McpServer", "EgressPolicy", "Harness")) {
+            for (var attribute : objectClass(name).getAttributeInfo()) {
+                if (attribute.getName().equals("__NAME__")) {
+                    continue;
+                }
+                assertFalse(attribute.isCreateable(), name + "." + attribute.getName() + " is creatable");
+                assertFalse(attribute.isUpdateable(), name + "." + attribute.getName() + " is updatable");
             }
-            assertFalse(attribute.isCreateable(), "McpServer." + attribute.getName() + " is creatable");
-            assertFalse(attribute.isUpdateable(), "McpServer." + attribute.getName() + " is updatable");
         }
     }
 

@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# All harnesses in the namespace kagent. harnessType is not part of the API response, the extractor adds it from the
+# part of spec that is present. The same extractor is in search.id.yaml, so a change is made in both files.
+
+objectClasses:
+  Harness:
+    search:
+      endpoints:
+        - path: /apis/api.kagent.dev/v1alpha3/namespaces/kagent/harnesses
+          emptyFilterSupported: true
+          # Kubernetes returns the whole list in one response. Without this value the framework takes 25 objects for a
+          # full page and sends the same request again without an end.
+          pagingSupport:
+            pageSize: 100000
+          objectExtractor: |
+            def result = []
+            for (def item : response.body().path("items")) {
+                def type = ["kagent", "codex", "claude", "byo"].find { item.path("spec").has(it) }
+                if (type != null) {
+                    item.put("harnessType", type)
+                }
+                result << item
+            }
+            return result

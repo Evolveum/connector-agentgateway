@@ -1,1 +1,1 @@
-{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","message":"agents.kagent.dev \"research-agent\" already exists","reason":"AlreadyExists","details":{"name":"research-agent","group":"kagent.dev","kind":"agents"},"code":409}
+{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","message":"agents.api.kagent.dev \"research-agent\" already exists","reason":"AlreadyExists","details":{"name":"research-agent","group":"api.kagent.dev","kind":"agents"},"code":409}

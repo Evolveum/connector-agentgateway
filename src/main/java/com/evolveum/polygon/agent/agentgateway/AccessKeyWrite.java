@@ -40,18 +40,19 @@ import tools.jackson.databind.node.ObjectNode;
  * Creates, changes and revokes access keys.
  *
  * <p>Create generates the key in the connector. The key goes only into the Secret {@code access-key-<name>} in the
- * namespace {@code kagent}, where an agent can reference it with {@code headersFrom}. The ConfigMap
- * {@code gateway-access-keys} gets only its SHA-256 hash with the metadata, the same format as in the setup guide.
- * midPoint never sees the key, and the connector never reads a Secret.</p>
+ * namespace {@code kagent}. The EgressPolicy with the same name lets an agent use it: an agent that references the
+ * policy sends the key to agentgateway, but it never sees the key. The ConfigMap {@code gateway-access-keys} gets only
+ * the SHA-256 hash of the key with the metadata, the same format as in the setup guide. midPoint never sees the key,
+ * and the connector never reads a Secret.</p>
  *
  * <p>Update changes only {@code agent} and {@code owner} in the metadata of the entry. The hash, the other fields of
- * the entry and the Secret stay. The name is in the UID and in the name of the Secret, so it cannot change. A new key
- * (rotation) is not an update.</p>
+ * the entry, the Secret and the policy stay. The name is in the UID and in the name of the Secret, so it cannot change.
+ * A new key (rotation) is not an update.</p>
  *
  * <p>Update and delete change only a ConfigMap with the label {@code agentgateway.dev/apikey=true}. Delete removes
- * the Secret first and the ConfigMap entry second, so a failed delete can be repeated. The proxy rejects the key in
- * less than a second after the entry is gone. The Secret is selected by the label
- * {@code agentgateway.dev/access-key}, so only Secrets that the connector created can be deleted. A Secret created
+ * the policy and the Secret first and the ConfigMap entry last, so a failed delete can be repeated. The proxy rejects
+ * the key in less than a second after the entry is gone. The policy and the Secret are selected by the label
+ * {@code agentgateway.dev/access-key}, so only objects that the connector created can be deleted. A Secret created
  * by hand stays and holds a key that no longer works.</p>
  *
  * <p>Java is used because every operation needs a JSON Patch of one ConfigMap entry, and create needs the generated
@@ -101,6 +102,18 @@ final class AccessKeyWrite implements ObjectCreateOperation, ObjectUpdateOperati
         RANDOM.nextBytes(keyBytes);
         var key = "ak-" + HEX.formatHex(keyBytes);
         createSecret(name, key);
+        try {
+            createPolicy(name);
+        } catch (AlreadyExistsException e) {
+            // The policy belongs to somebody else and stays.
+            cleanUp(e, () -> deleteLabelled(SECRETS_PATH, name));
+            throw e;
+        } catch (RuntimeException e) {
+            // The policy can exist although the answer was lost.
+            cleanUp(e, () -> deleteLabelled(Kagent.EGRESS_POLICIES_PATH, name));
+            cleanUp(e, () -> deleteLabelled(SECRETS_PATH, name));
+            throw e;
+        }
 
         var entry = Requests.JSON.createObjectNode();
         entry.put("keyHash", "sha256:" + HEX.formatHex(sha256(key)));
@@ -135,11 +148,8 @@ final class AccessKeyWrite implements ObjectCreateOperation, ObjectUpdateOperati
                 throw Requests.failure(response, OperationKind.UPDATE, null);
             }
         } catch (RuntimeException e) {
-            try {
-                deleteSecrets(name);
-            } catch (RuntimeException cleanup) {
-                e.addSuppressed(cleanup);
-            }
+            cleanUp(e, () -> deleteLabelled(Kagent.EGRESS_POLICIES_PATH, name));
+            cleanUp(e, () -> deleteLabelled(SECRETS_PATH, name));
             throw e;
         }
         return new ConnectorObjectBuilder()
@@ -212,8 +222,10 @@ final class AccessKeyWrite implements ObjectCreateOperation, ObjectUpdateOperati
     @Override
     public void delete(Uid uid, OperationOptions options) {
         var key = locate(uid);
-        if (Requests.isName(key.entry())) {
-            deleteSecrets(key.entry());
+        // Create writes only to this ConfigMap. The same entry name in another one is another key.
+        if (CONFIG_MAP.equals(key.name()) && Requests.isName(key.entry())) {
+            deleteLabelled(Kagent.EGRESS_POLICIES_PATH, key.entry());
+            deleteLabelled(SECRETS_PATH, key.entry());
         }
 
         var patch = Requests.JSON.createArrayNode();
@@ -277,27 +289,66 @@ final class AccessKeyWrite implements ObjectCreateOperation, ObjectUpdateOperati
         secret.put("apiVersion", "v1");
         secret.put("kind", "Secret");
         var metadata = secret.putObject("metadata");
-        metadata.put("name", "access-key-" + name);
-        metadata.put("namespace", "kagent");
-        metadata.putObject("labels").put(KEY_LABEL, name).put("app.kubernetes.io/managed-by", "midpoint");
+        describe(metadata, name);
         secret.put("type", "Opaque");
         secret.putObject("stringData").put("authorization", "Bearer " + key);
         var response = Requests.sendSecret(context, HttpMethod.POST, SECRETS_PATH, Map.of(),
                 Requests.JSON.writeValueAsBytes(secret));
         if (response.status() == 409) {
-            throw new AlreadyExistsException("Secret access-key-" + name + " already exists in namespace kagent");
+            throw new AlreadyExistsException(
+                    "Secret " + Kagent.KEY_PREFIX + name + " already exists in namespace kagent");
         }
         if (!response.ok()) {
             throw Requests.failure(response, OperationKind.CREATE, null);
         }
     }
 
-    /** Deletes the Secrets of the key by label. No match is not an error, so a repeated delete works. */
-    private void deleteSecrets(String name) {
-        var response = Requests.sendSecret(context, HttpMethod.DELETE, SECRETS_PATH,
+    /** The policy that puts the key into the requests to agentgateway. It holds only the name of the Secret. */
+    private void createPolicy(String name) {
+        var policy = Requests.JSON.createObjectNode();
+        policy.put("apiVersion", Kagent.API_VERSION);
+        policy.put("kind", "EgressPolicy");
+        describe(policy.putObject("metadata"), name);
+        var destination = policy.putObject("spec").putArray("destinations").addObject();
+        destination.put("origin", Kagent.GATEWAY_ORIGIN);
+        destination.putArray("rules").addObject()
+                .put("header", "Authorization")
+                .putObject("secretKeyRef")
+                .put("name", Kagent.KEY_PREFIX + name)
+                .put("key", "authorization");
+        var response = Requests.send(context, HttpMethod.POST, Kagent.EGRESS_POLICIES_PATH, Map.of(), Map.of(),
+                Requests.APPLICATION_JSON, Requests.JSON.writeValueAsBytes(policy));
+        if (response.status() == 409) {
+            throw new AlreadyExistsException("EgressPolicy " + Kagent.KEY_PREFIX + name
+                    + " already exists in namespace kagent");
+        }
+        if (!response.ok()) {
+            throw Requests.failure(response, OperationKind.CREATE, null);
+        }
+    }
+
+    /** Name, namespace and labels of the Secret and of the policy of a key. */
+    private static void describe(ObjectNode metadata, String name) {
+        metadata.put("name", Kagent.KEY_PREFIX + name);
+        metadata.put("namespace", "kagent");
+        metadata.putObject("labels").put(KEY_LABEL, name).put("app.kubernetes.io/managed-by", "midpoint");
+    }
+
+    /** Deletes the Secrets or the policies of the key by label. No match is not an error, a delete can be repeated. */
+    private void deleteLabelled(String path, String name) {
+        var response = Requests.sendSecret(context, HttpMethod.DELETE, path,
                 Map.of("labelSelector", KEY_LABEL + "=" + name), null);
         if (!response.ok()) {
             throw Requests.failure(response, OperationKind.DELETE, null);
+        }
+    }
+
+    /** Runs a cleanup after a failed create. A failed cleanup is added to the original error and does not hide it. */
+    private static void cleanUp(RuntimeException original, Runnable cleanup) {
+        try {
+            cleanup.run();
+        } catch (RuntimeException e) {
+            original.addSuppressed(e);
         }
     }
 

@@ -21,24 +21,23 @@ import org.identityconnectors.framework.common.objects.ObjectClass;
 import org.identityconnectors.framework.common.objects.OperationOptions;
 
 /**
- * Creates a declarative agent in kagent, namespace {@code kagent}.
+ * Creates an agent in kagent, namespace {@code kagent}, with the harness {@value Kagent#HARNESS}.
  *
- * <p>Every MCP server in {@code mcpServers} becomes a tool. When {@code accessKey} is set, each tool sends the key
- * from the Secret {@code access-key-<accessKey>} in the {@code Authorization} header, the same way as the sample
- * agents. The key itself is created by the AccessKey object class. {@code accessKey} without {@code mcpServers} is
- * rejected, because no tool would send the key.</p>
+ * <p>Every MCP server in {@code mcpServers} becomes a tool. When {@code accessKey} is set, the agent references the
+ * EgressPolicy {@code access-key-<accessKey>}, the same way as the sample agents. The policy sends the key to the MCP
+ * servers behind agentgateway. The key and its policy are created by the AccessKey object class. {@code accessKey}
+ * without {@code mcpServers} is rejected, because nothing would use the key.</p>
  *
- * <p>kagent does not check the model or the system message when the agent is created. A wrong value shows up later
- * in the attribute {@code ready}.</p>
+ * <p>kagent does not check the model, the MCP servers or the policy when the agent is created. A wrong model or server
+ * shows up later in the attribute {@code ready}.</p>
  *
  * <p>Java is used because the YAML create endpoint builds the body only from the attributes. The Kubernetes object
- * needs {@code apiVersion}, {@code kind}, {@code spec.type} and the tools written as objects.</p>
+ * needs {@code apiVersion}, {@code kind}, the harness and the tools written as objects.</p>
  */
 final class KagentAgentCreate implements ObjectCreateOperation {
 
     static final String OBJECT_CLASS = "Agent";
 
-    private static final String AGENTS_PATH = "/apis/kagent.dev/v1alpha2/namespaces/kagent/agents";
     private static final Set<String> CREATABLE =
             Set.of("name", "description", "modelConfig", "systemMessage", "mcpServers", "accessKey");
 
@@ -56,51 +55,43 @@ final class KagentAgentCreate implements ObjectCreateOperation {
         var mcpServers = values.multi("mcpServers");
         if (accessKey != null) {
             Requests.requireName(accessKey, "accessKey");
-            // The key is sent by the MCP tools. Without a tool the value would be lost without a trace.
+            // The key works only for the MCP servers. Without a server the value would have no effect.
             if (mcpServers.isEmpty()) {
                 throw new InvalidAttributeValueException("Attribute accessKey needs at least one value in mcpServers,"
-                        + " because the MCP tools of the agent send the key");
+                        + " because the agent uses the key only for its MCP servers");
             }
         }
 
         var agent = Requests.JSON.createObjectNode();
-        agent.put("apiVersion", "kagent.dev/v1alpha2");
+        agent.put("apiVersion", Kagent.API_VERSION);
         agent.put("kind", "Agent");
         agent.putObject("metadata").put("name", name).put("namespace", "kagent");
         var spec = agent.putObject("spec");
-        spec.put("type", "Declarative");
+        spec.putObject("harnessRef").put("name", Kagent.HARNESS);
+        if (accessKey != null) {
+            spec.putArray("egressPolicyRefs").addObject().put("name", Kagent.KEY_PREFIX + accessKey);
+        }
+        var template = spec.putObject("template").putObject("inline");
         var description = values.optional("description");
         if (description != null) {
-            spec.put("description", description);
+            template.put("description", description);
         }
-        var declarative = spec.putObject("declarative");
-        for (var field : new String[] {"modelConfig", "systemMessage"}) {
-            var value = values.optional(field);
-            if (value != null) {
-                declarative.put(field, value);
-            }
+        var modelConfig = values.optional("modelConfig");
+        if (modelConfig != null) {
+            template.putObject("modelConfig").put("name", modelConfig);
+        }
+        var systemMessage = values.optional("systemMessage");
+        if (systemMessage != null) {
+            template.put("systemPrompt", systemMessage);
         }
         if (!mcpServers.isEmpty()) {
-            var tools = declarative.putArray("tools");
+            var tools = template.putArray("tools");
             for (var server : mcpServers) {
-                var tool = tools.addObject();
-                tool.put("type", "McpServer");
-                tool.putObject("mcpServer")
-                        .put("apiGroup", "kagent.dev")
-                        .put("kind", "RemoteMCPServer")
-                        .put("name", Requests.requireName(server, "mcpServers"));
-                if (accessKey != null) {
-                    tool.putArray("headersFrom").addObject()
-                            .put("name", "Authorization")
-                            .putObject("valueFrom")
-                            .put("type", "Secret")
-                            .put("name", "access-key-" + accessKey)
-                            .put("key", "authorization");
-                }
+                Kagent.addMcpTool(tools, Requests.requireName(server, "mcpServers"));
             }
         }
 
-        var response = Requests.send(context, HttpMethod.POST, AGENTS_PATH, Map.of(), Map.of(),
+        var response = Requests.send(context, HttpMethod.POST, Kagent.AGENTS_PATH, Map.of(), Map.of(),
                 Requests.APPLICATION_JSON, Requests.JSON.writeValueAsBytes(agent));
         if (!response.ok()) {
             throw Requests.failure(response, OperationKind.CREATE, null);

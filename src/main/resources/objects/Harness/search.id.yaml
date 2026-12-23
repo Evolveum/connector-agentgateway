@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# One Harness by name. The name is the value of __UID__ and __NAME__, and each of them has its own filter below.
+
+objectClasses:
+  Harness:
+    search:
+      endpoints:
+        - path: /apis/api.kagent.dev/v1alpha3/namespaces/kagent/harnesses/{name}
+          singleResult: true
+          notFoundIsNoResult: true
+          supportedFilters:
+            - spec: attribute("name").eq().anySingleValue()
+              request: |
+                request.pathParameter("name", value)
+            - spec: attribute("__NAME__").eq().anySingleValue()
+              request: |
+                request.pathParameter("name", value)
+          objectExtractor: |
+            def item = response.body()
+            def type = ["kagent", "codex", "claude", "byo"].find { item.path("spec").has(it) }
+            if (type != null) {
+                item.put("harnessType", type)
+            }
+            return [item]

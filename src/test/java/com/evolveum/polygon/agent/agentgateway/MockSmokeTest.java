@@ -17,6 +17,7 @@ import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +26,8 @@ import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.value
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.AGENT;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.fixture;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.ACCESS_KEY;
+import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.EGRESS_POLICY;
+import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.HARNESS;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.MCP_SERVER;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.byUid;
 import static com.evolveum.polygon.agent.agentgateway.ConnectorTestSupport.get;
@@ -37,6 +40,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotNull;
@@ -52,7 +56,10 @@ public class MockSmokeTest {
 
     private static final String CONFIGMAPS = "/api/v1/namespaces/agent-demo/configmaps";
     private static final String BACKENDS = "/apis/agentgateway.dev/v1alpha1/namespaces/agent-demo/agentgatewaybackends";
-    private static final String AGENTS = "/apis/kagent.dev/v1alpha2/namespaces/kagent/agents";
+    private static final String KAGENT = "/apis/api.kagent.dev/v1alpha3/namespaces/kagent/";
+    private static final String AGENTS = KAGENT + "agents";
+    private static final String POLICIES = KAGENT + "egresspolicies";
+    private static final String HARNESSES = KAGENT + "harnesses";
     private static final String TOKEN = "test-token";
 
     private static WireMockServer server;
@@ -79,6 +86,9 @@ public class MockSmokeTest {
         server.stubFor(get(urlPathEqualTo(BACKENDS)).willReturn(okJson(fixture("backends.json"))));
         server.stubFor(get(urlPathEqualTo(AGENTS)).willReturn(okJson(fixture("agents.json"))));
         server.stubFor(get(urlPathEqualTo(AGENTS + "/research-agent")).willReturn(okJson(fixture("agent_research-agent.json"))));
+        server.stubFor(get(urlPathEqualTo(AGENTS + "/skills-test-agent")).willReturn(okJson(fixture("agent_skills-test-agent.json"))));
+        stubListAndItems(POLICIES, "egresspolicies.json");
+        stubListAndItems(HARNESSES, "harnesses.json");
         server.stubFor(get(urlPathEqualTo(BACKENDS + "/everything")).willReturn(okJson(fixture("backend_everything.json"))));
         server.stubFor(get(urlPathEqualTo(BACKENDS + "/unknown")).willReturn(aResponse().withStatus(404)
                 .withHeader("Content-Type", "application/json")
@@ -131,6 +141,8 @@ public class MockSmokeTest {
         assertEquals(findByName(ACCESS_KEY, "research-agent"), List.of("gateway-access-keys/research-agent"));
         assertEquals(findByName(MCP_SERVER, "everything"), List.of("everything"));
         assertEquals(findByName(AGENT, "research-agent"), List.of("research-agent"));
+        assertEquals(findByName(EGRESS_POLICY, "example-com"), List.of("example-com"));
+        assertEquals(findByName(HARNESS, "kagent-default"), List.of("kagent-default"));
     }
 
     @Test
@@ -197,14 +209,18 @@ public class MockSmokeTest {
     public void kagentAgentsAreReadWithToolsAndKey() {
         var agents = searchAll(facade, AGENT);
 
-        assertEquals(uids(agents), List.of("agent-created-using-gui", "research-agent", "support-agent"));
+        assertEquals(uids(agents), List.of("agent-created-using-gui", "research-agent", "skills-test-agent",
+                "support-agent"));
         var support = byUid(agents, "support-agent");
         assertEquals(values(support, "mcpServers"), List.of("everything", "website-fetcher"));
         assertEquals(value(support, "accessKey"), "support-agent");
-        assertEquals(value(support, "modelConfig"), "company-model");
-        assertEquals(value(support, "type"), "Declarative");
+        assertEquals(value(support, "description"), "Support agent with access to both MCP servers");
+        assertEquals(value(support, "modelConfig"), "ollama-gemma4");
+        assertEquals(value(support, "harness"), "kagent-default");
+        assertNull(value(support, "template"));
+        assertEquals(values(support, "egressPolicies"), List.of("access-key-support-agent"));
         assertEquals(value(support, "ready"), "True");
-        // The agent created in the kagent UI sends no key.
+        // The agent created in the kagent UI has no key.
         var gui = byUid(agents, "agent-created-using-gui");
         assertEquals(values(gui, "mcpServers"), List.of("website-fetcher", "everything"));
         assertNull(value(gui, "accessKey"));
@@ -217,6 +233,104 @@ public class MockSmokeTest {
         assertNotNull(agent);
         assertEquals(value(agent, "systemMessage"), "You read public web pages.");
         assertEquals(value(agent, "accessKey"), "research-agent");
+    }
+
+    @Test
+    public void shellSkillsAndDomainsAreReadFromTheListAndByUid() {
+        var agents = searchAll(facade, AGENT);
+
+        for (var agent : List.of(byUid(agents, "skills-test-agent"), get(facade, AGENT, "skills-test-agent"))) {
+            assertEquals(value(agent, "shell"), true);
+            assertEquals(values(agent, "skills"), List.of("helm-release-management"));
+            assertEquals(values(agent, "allowedDomains"), List.of("example.com"));
+            assertEquals(values(agent, "egressPolicies"), List.of("example-com"));
+        }
+        // Every agent has a shell. The policy of the access key is not a domain for the shell.
+        for (var agent : List.of(byUid(agents, "research-agent"), get(facade, AGENT, "research-agent"))) {
+            assertEquals(value(agent, "shell"), true);
+            assertEquals(values(agent, "skills"), List.of());
+            assertEquals(values(agent, "allowedDomains"), List.of());
+        }
+    }
+
+    @Test
+    public void domainsComeFromAllPoliciesOfTheAgent() {
+        // The policy of a key can open more than agentgateway. Such an address is a domain of the agent.
+        stubItem(POLICIES, "access-key-wide", """
+                {"destinations": [{"origin": "http://agentgateway-proxy.agentgateway-system.svc.cluster.local"},
+                                  {"origin": "https://api.example.org:8443"}, {"origin": "https://example.com"}]}""");
+        stubItem(POLICIES, "wildcard", "{\"destinations\": [{\"origin\": \"https://*.example.net\"}]}");
+        stubAgents("""
+                {"metadata": {"name": "many"}, "spec": {"egressPolicyRefs": [
+                  {"name": "access-key-wide"}, {"name": "wildcard"}, {"name": "example-com"}, {"name": "missing"},
+                  {"name": "other-kind", "group": "example.org", "kind": "NetworkRule"}]}}""");
+
+        var agent = byUid(searchAll(facade, AGENT), "many");
+
+        assertEquals(value(agent, "accessKey"), "wide");
+        assertEquals(values(agent, "egressPolicies"), List.of("access-key-wide", "wildcard", "example-com", "missing"));
+        assertEquals(values(agent, "allowedDomains"), List.of("api.example.org:8443", "example.com", "*.example.net"));
+    }
+
+    @Test
+    public void shellDependsOnTheHarness() {
+        stubItem(HARNESSES, "own-image", "{\"byo\": {}}");
+        stubItem(HARNESSES, "coding", "{\"claude\": {}}");
+        stubAgents("""
+                {"metadata": {"name": "own"}, "spec": {"harnessRef": {"name": "own-image"}}},
+                {"metadata": {"name": "coder"}, "spec": {"harnessRef": {"name": "coding"}}},
+                {"metadata": {"name": "lost"}, "spec": {"harnessRef": {"name": "missing"}}}""");
+
+        var agents = searchAll(facade, AGENT);
+
+        assertNull(value(byUid(agents, "own"), "shell"), "Nothing is known about an own image");
+        assertEquals(value(byUid(agents, "coder"), "shell"), true);
+        assertNull(value(byUid(agents, "lost"), "shell"));
+    }
+
+    @Test
+    public void agentWithASharedTemplateShowsTheTemplate() {
+        stubAgents("""
+                {"metadata": {"name": "shared"}, "spec": {"harnessRef": {"name": "kagent-default"},
+                 "template": {"ref": {"name": "shared-research"}}}}""");
+
+        var agent = byUid(searchAll(facade, AGENT), "shared");
+
+        assertEquals(value(agent, "template"), "shared-research");
+        assertNull(value(agent, "modelConfig"));
+        assertEquals(values(agent, "mcpServers"), List.of());
+    }
+
+    @Test
+    public void policiesAndHarnessesAreRead() {
+        var policies = searchAll(facade, EGRESS_POLICY);
+        assertEquals(uids(policies), List.of("access-key-research-agent", "access-key-support-agent", "example-com"));
+        assertEquals(values(byUid(policies, "example-com"), "origins"), List.of("https://example.com"));
+        assertEquals(values(get(facade, EGRESS_POLICY, "example-com"), "origins"), List.of("https://example.com"));
+
+        assertEquals(uids(searchAll(facade, HARNESS)), List.of("kagent-default"));
+        assertEquals(value(get(facade, HARNESS, "kagent-default"), "type"), "kagent");
+    }
+
+    private static void stubAgents(String items) {
+        server.stubFor(get(urlPathEqualTo(AGENTS)).willReturn(okJson("{\"items\": [" + items + "]}")));
+    }
+
+    private static void stubItem(String path, String name, String spec) {
+        server.stubFor(get(urlPathEqualTo(path + "/" + name))
+                .willReturn(okJson("{\"metadata\": {\"name\": \"" + name + "\"}, \"spec\": " + spec + "}")));
+    }
+
+    /** Serves a recorded list and every object of it under its own address. Other names end with HTTP 404. */
+    private static void stubListAndItems(String path, String fixture) {
+        server.stubFor(get(urlPathMatching(path + "/.+")).willReturn(aResponse().withStatus(404)
+                .withHeader("Content-Type", "application/json")
+                .withBody("{\"kind\":\"Status\",\"status\":\"Failure\",\"reason\":\"NotFound\",\"code\":404}")));
+        server.stubFor(get(urlPathEqualTo(path)).willReturn(okJson(fixture(fixture))));
+        for (var item : JsonMapper.shared().readTree(fixture(fixture)).path("items")) {
+            server.stubFor(get(urlPathEqualTo(path + "/" + item.path("metadata").path("name").stringValue()))
+                    .willReturn(okJson(item.toString())));
+        }
     }
 
     private List<String> findByName(ObjectClass objectClass, String name) {

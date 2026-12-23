@@ -1,0 +1,45 @@
+# Copyright (c) 2026 Evolveum and contributors
+#
+# This work is licensed under European Union Public License v1.2. See LICENSE file for details.
+#
+# Two attributes of an agent that are stored in other objects. The scripts run for every agent that a search returns, so
+# each agent costs one more request for its harness and one for every egress policy.
+
+objectClasses:
+  Agent:
+    search:
+      attributeResolvers:
+        # The runtimes kagent, codex and claude have a shell. An installation can turn it off for kagent with the Helm
+        # value config.runtimeDefaults.builtinTools.disableBash. This setting is not in the Kubernetes API, so it is not
+        # visible here. A harness of the type byo has an own image and nothing is known about it.
+        - attribute: shell
+          resolutionType: PER_OBJECT
+          implementation: |
+            def harness = value.build().getAttributeByName("harness")?.value?.find()
+            if (harness == null) {
+                return
+            }
+            def filter = objectClass("Harness").attributeFilter("name").eq(harness)
+            for (def found : objectClass("Harness").search(filter)) {
+                if (found.getAttributeByName("type")?.value?.find() in ["kagent", "codex", "claude"]) {
+                    value.addAttribute("shell", true)
+                }
+            }
+        # The policy of the access key opens the address of agentgateway. This address is not a grant for the shell, the
+        # agent reaches it for its MCP servers anyway, so it is left out.
+        - attribute: allowedDomains
+          resolutionType: PER_OBJECT
+          implementation: |
+            def domains = []
+            for (def policy : value.build().getAttributeByName("egressPolicies")?.value ?: []) {
+                def filter = objectClass("EgressPolicy").attributeFilter("name").eq(policy)
+                for (def found : objectClass("EgressPolicy").search(filter)) {
+                    for (def origin : found.getAttributeByName("origins")?.value ?: []) {
+                        def gateway = origin == "http://agentgateway-proxy.agentgateway-system.svc.cluster.local"
+                        if (!(gateway && policy.startsWith("access-key-"))) {
+                            domains << origin.replaceFirst("^https?://", "")
+                        }
+                    }
+                }
+            }
+            value.addAttribute("allowedDomains", domains.unique())
